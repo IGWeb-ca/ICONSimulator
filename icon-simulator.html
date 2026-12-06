@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Unisys ICON 2 Simulator - Accurate Recreation</title>
+    <link rel="stylesheet" href="icon-styles.css">
+	<link rel="stylesheet" href="icon-emulator.css">
+</head>
+<body>
+    <div class="simulator-container">
+        <!-- Fullscreen button (top right, above power switch) -->
+        <button id="fullscreen-btn" class="fullscreen-button" title="Toggle Fullscreen (F11)">
+            <span class="fullscreen-icon">⛶</span>
+        </button>
+        
+        <!-- Power Switch (top right, below fullscreen) -->
+        <button id="power-switch" class="power-switch" title="Power On/Off">
+            <span class="power-label on">1</span>
+            <span class="power-label off">0</span>
+        </button>
+        
+        <!-- System Selector Buttons (top left) -->
+        <div class="system-selector">
+            <div class="selector-button" id="icon2-button">
+                <div class="led" id="icon2-led"></div>
+                <div class="dymo-label">ICON 2</div>
+            </div>
+            <div class="selector-button" id="burroughs-button">
+                <div class="led" id="burroughs-led"></div>
+                <div class="dymo-label">CEMCORP</div>
+            </div>
+            
+            <!-- Keyboard Style Toggle -->
+            <div class="keyboard-toggle">
+                <label class="toggle-label">
+                    <input type="checkbox" id="photo-keyboard-toggle" autocomplete="off">
+                    <span class="toggle-text">Photo Keyboard</span>
+                </label>
+            </div>
+            
+            <!-- Screen Opacity Control -->
+            <div class="opacity-control">
+                <label class="opacity-label" for="screen-opacity-input">
+                    <span class="toggle-text">Screen Opacity</span>
+                    <span class="opacity-value" id="screen-opacity-value">50%</span>
+                </label>
+                <input type="range" id="screen-opacity-input" min="10" max="100" value="50" step="1" autocomplete="off">
+            </div>
+			
+			<!-- Emulator Volume Control -->
+			<div class="opacity-control">
+				<label class="opacity-label" for="emulator-volume-input">
+					<span class="toggle-text">Emulator Volume</span>
+					<span class="opacity-value" id="emulator-volume-value">30%</span>
+				</label>
+				<input type="range" id="emulator-volume-input" min="0" max="100" value="30" step="1" autocomplete="off">
+			</div>
+			
+			<!-- Font Selection Control -->
+			<div class="font-control">
+				<label class="font-label" for="font-selector">
+					<span class="toggle-text">Display Font</span>
+				</label>
+
+				<select id="font-selector" autocomplete="off">
+					<option value="icon">ICON</option>
+					<option value="ibm-vga">IBM VGA</option>
+				</select>
+			</div>
+            
+            <!-- Keyboard Position & Scale Controls -->
+            <div class="keyboard-position-control">
+                <div class="kb-control-row">
+                    <div class="kb-position-header">
+                        <span class="toggle-text kb-position-title" id="keyboard-position-title" tabindex="0"
+                              title="Click, then use arrow keys to move the keyboard">Keyboard Position</span>
+                        <span class="kb-position-inputs">
+                            <input type="text" id="kb-offset-x-input" class="kb-coord-input" value="0"
+                                   inputmode="numeric" autocomplete="off">
+                            <span class="kb-coord-comma">,</span>
+                            <input type="text" id="kb-offset-y-input" class="kb-coord-input" value="0"
+                                   inputmode="numeric" autocomplete="off">
+                        </span>
+                    </div>
+                    <span class="kb-position-hint">Click title + arrows, or type exact values</span>
+                </div>
+                <label class="opacity-label" for="keyboard-scale-input">
+                    <span class="toggle-text">Keyboard Scale</span>
+                    <span class="opacity-value" id="keyboard-scale-value">100%</span>
+                </label>
+                <input type="range" id="keyboard-scale-input" min="40" max="150" value="100" step="1" autocomplete="off">
+                <button type="button" id="keyboard-reset-button" class="kb-reset-button">Reset Position &amp; Size</button>
+            </div>
+        </div>
+        
+        <!-- Monitor container - holds both monitors and canvas -->
+        <div class="monitor-container">
+            <!-- Monitor Unit - ICON 2 -->
+            <div class="monitor-unit icon2-hardware">
+                <img src="icon-monitor.webp" alt="ICON 2 Monitor" class="monitor-image">
+            </div>
+            
+            <!-- Monitor Unit - CEMCORP -->
+            <div class="monitor-unit cemcorp-hardware">
+                <img src="icon-cemcorp.webp" alt="CEMCORP ICON Monitor" class="monitor-image">
+                <!-- Red power indicator on front bezel -->
+                <div class="cemcorp-power-indicator"></div>
+            </div>
+            
+            <!-- Canvas overlays on whichever monitor is visible -->
+            <canvas id="icon-screen" width="640" height="480"></canvas>
+        </div>
+        
+        <!-- Wrapper for all keyboard variants -- drag/scale controls transform this
+             single element, so repositioning works no matter which keyboard
+             (rendered/photo, ICON2/CEMCORP) is currently visible -->
+        <div id="keyboard-drag-wrapper">
+        
+        <!-- Small always-present grab handle near the top-left corner of
+             whichever keyboard is visible (near the Left Action key), so
+             dragging doesn't require reaching for a distant control -->
+        <div id="keyboard-onkeyboard-handle" class="kb-onkeyboard-handle" title="Click and drag to move the keyboard">&#10021;</div>
+        
+        <!-- Keyboard Unit with Integrated Trackball - ICON 2 -->
+        <div class="keyboard-unit icon2-hardware">
+            <div class="keyboard-body">
+            <div class="keyboard-housing">
+                <!-- Row 1: Action + F1-F12 + Action -->
+                <div class="key-row">
+                    <div class="key action-key grey-key" data-key="ActionL">Action</div>
+                    <div class="key function-key-wide" data-key="F1">F1</div>
+                    <div class="key function-key-wide" data-key="F2">F2</div>
+                    <div class="key function-key-wide" data-key="F3">F3</div>
+                    <div class="key function-key-wide" data-key="F4">F4</div>
+                    <div class="function-gap"></div>
+                    <div class="key function-key-wide" data-key="F5">F5</div>
+                    <div class="key function-key-wide" data-key="F6">F6</div>
+                    <div class="key function-key-wide" data-key="F7">F7</div>
+                    <div class="key function-key-wide" data-key="F8">F8</div>
+                    <div class="function-gap"></div>
+                    <div class="key function-key-wide" data-key="F9">F9</div>
+                    <div class="key function-key-wide" data-key="F10">F10</div>
+                    <div class="key function-key-wide" data-key="F11">F11</div>
+                    <div class="key function-key-wide" data-key="F12">F12</div>
+                    <div class="key action-key grey-key" data-key="ActionR">Action</div>
+                </div>
+                <!-- Row 2: Number row + diacritics + numpad -->
+                <div class="key-row">
+                    <div class="key dual-char" data-key="`"><span class="top-char">~</span><span class="bottom-char">`</span></div>
+                    <div class="key dual-char" data-key="1"><span class="top-char">!</span><span class="bottom-char">1</span></div>
+                    <div class="key dual-char" data-key="2"><span class="top-char">@</span><span class="bottom-char">2</span></div>
+                    <div class="key dual-char" data-key="3"><span class="top-char">#</span><span class="bottom-char">3</span></div>
+                    <div class="key dual-char" data-key="4"><span class="top-char">$</span><span class="bottom-char">4</span></div>
+                    <div class="key dual-char" data-key="5"><span class="top-char">%</span><span class="bottom-char">5</span></div>
+                    <div class="key dual-char" data-key="6"><span class="top-char">^</span><span class="bottom-char">6</span></div>
+                    <div class="key dual-char" data-key="7"><span class="top-char">&</span><span class="bottom-char">7</span></div>
+                    <div class="key dual-char" data-key="8"><span class="top-char">*</span><span class="bottom-char">8</span></div>
+                    <div class="key dual-char" data-key="9"><span class="top-char">(</span><span class="bottom-char">9</span></div>
+                    <div class="key dual-char" data-key="0"><span class="top-char">)</span><span class="bottom-char">0</span></div>
+                    <div class="key dual-char" data-key="-"><span class="top-char">_</span><span class="bottom-char">-</span></div>
+                    <div class="key dual-char" data-key="="><span class="top-char">+</span><span class="bottom-char">=</span></div>
+                    <div class="key key-backspace" data-key="Backspace">Backspace</div>
+                    <div class="key grey-key small-key dual-char" data-key="DeadKey1"><span class="top-char">˘</span><span class="bottom-char">¸</span></div>
+                    <div class="key grey-key small-key dual-char" data-key="DeadKey2"><span class="top-char">¯</span><span class="bottom-char">ˆ</span></div>
+                    <div class="key grey-key small-key dual-char" data-key="DeadKey3"><span class="top-char">˛</span><span class="bottom-char">˜</span></div>
+                    <div class="key grey-key small-key" data-key="ScrollLock">Scroll<br/>Lock</div>
+                    <div class="key numpad-key" data-key="NumLock">Num<br/>Lock</div>
+                    <div class="key numpad-key" data-key="NumpadDivide">/</div>
+                    <div class="key numpad-key" data-key="NumpadMultiply">*</div>
+                    <div class="key numpad-key" data-key="NumpadSubtract">-</div>
+                </div>
+                <!-- Row 3: Tab row + diacritics + numpad -->
+                <div class="key-row">
+                    <div class="key key-tab" data-key="Tab">Tab</div>
+                    <div class="key" data-key="q">Q</div>
+                    <div class="key" data-key="w">W</div>
+                    <div class="key" data-key="e">E</div>
+                    <div class="key" data-key="r">R</div>
+                    <div class="key" data-key="t">T</div>
+                    <div class="key" data-key="y">Y</div>
+                    <div class="key" data-key="u">U</div>
+                    <div class="key" data-key="i">I</div>
+                    <div class="key" data-key="o">O</div>
+                    <div class="key" data-key="p">P</div>
+                    <div class="key dual-char" data-key="["><span class="top-char">{</span><span class="bottom-char">[</span></div>
+                    <div class="key dual-char" data-key="]"><span class="top-char">}</span><span class="bottom-char">]</span></div>
+                    <div class="key key-backslash dual-char" data-key="\"><span class="top-char">|</span><span class="bottom-char">\</span></div>
+                    <div class="key grey-key small-key dual-char" data-key="DeadKey4"><span class="top-char">˚</span><span class="bottom-char">´</span></div>
+                    <div class="key grey-key small-key dual-char" data-key="DeadKey5"><span class="top-char">ˇ</span><span class="bottom-char">`</span></div>
+                    <div class="key grey-key small-key dual-char" data-key="DeadKey6"><span class="top-char">·</span><span class="bottom-char">¨</span></div>
+                    <div class="key grey-key small-key" data-key="PrintScreen">Print<br/>Screen</div>
+                    <div class="key numpad-key" data-key="Numpad7">7</div>
+                    <div class="key numpad-key" data-key="Numpad8">8</div>
+                    <div class="key numpad-key" data-key="Numpad9">9</div>
+                    <div class="key numpad-key numpad-plus" data-key="NumpadAdd">+</div>
+                </div>
+                <!-- Row 4: Control row + Help/Scroll/Esc + numpad -->
+                <div class="key-row">
+                    <div class="key key-control" data-key="ControlLeft">Control</div>
+                    <div class="key" data-key="a">A</div>
+                    <div class="key" data-key="s">S</div>
+                    <div class="key" data-key="d">D</div>
+                    <div class="key" data-key="f">F</div>
+                    <div class="key" data-key="g">G</div>
+                    <div class="key" data-key="h">H</div>
+                    <div class="key" data-key="j">J</div>
+                    <div class="key" data-key="k">K</div>
+                    <div class="key" data-key="l">L</div>
+                    <div class="key dual-char" data-key=";"><span class="top-char">:</span><span class="bottom-char">;</span></div>
+                    <div class="key dual-char" data-key="'"><span class="top-char">"</span><span class="bottom-char">'</span></div>
+                    <div class="key key-enter" data-key="Enter">Enter</div>
+                    <div class="key grey-key small-key" data-key="Help">Help</div>
+					<div class="half-gap"></div>
+                    <div class="indicator-compact">
+                        <div class="indicator-led" id="scroll-led"></div>
+                        <div class="indicator-label-tiny">Scroll<br/>Lock</div>
+                    </div>
+					<div class="half-gap"></div>
+                    <div class="key grey-key small-key" data-key="Escape">Esc</div>
+                    <div class="key numpad-key" data-key="Numpad4">4</div>
+                    <div class="key numpad-key" data-key="Numpad5">5</div>
+                    <div class="key numpad-key" data-key="Numpad6">6</div>
+                    <div class="numpad-spacer"></div>
+                </div>
+                <!-- Row 5: Shift row + LEDs/arrows + numpad -->
+                <div class="key-row">
+                    <div class="key key-lshift grey-key" data-key="ShiftLeft">Shift</div>
+                    <div class="key" data-key="z">Z</div>
+                    <div class="key" data-key="x">X</div>
+                    <div class="key" data-key="c">C</div>
+                    <div class="key" data-key="v">V</div>
+                    <div class="key" data-key="b">B</div>
+                    <div class="key" data-key="n">N</div>
+                    <div class="key" data-key="m">M</div>
+                    <div class="key dual-char" data-key=","><span class="top-char">&lt;</span><span class="bottom-char">,</span></div>
+                    <div class="key dual-char" data-key="."><span class="top-char">&gt;</span><span class="bottom-char">.</span></div>
+                    <div class="key dual-char" data-key="/"><span class="top-char">?</span><span class="bottom-char">/</span></div>
+                    <div class="key key-rshift grey-key" data-key="ShiftRight">Shift</div>
+					<div class="half-gap"></div>
+                    <div class="indicator-compact">
+                        <div class="indicator-led" id="caps-led"></div>
+                        <div class="indicator-label-tiny">Caps<br/>Lock</div>
+                    </div>
+                    <div class="key arrow-key" data-key="ArrowUp">↑</div>
+                    <div class="indicator-compact">
+                        <div class="indicator-led" id="num-led"></div>
+                        <div class="indicator-label-tiny">Num<br/>Lock</div>
+                    </div>
+					<div class="half-gap"></div>
+					<div class="shim-gap"></div>
+                    <div class="key numpad-key" data-key="Numpad1">1</div>
+                    <div class="key numpad-key" data-key="Numpad2">2</div>
+                    <div class="key numpad-key" data-key="Numpad3">3</div>
+                    <div class="key numpad-key numpad-enter" data-key="NumpadEnter">Enter</div>
+                </div>
+                <!-- Row 6: Bottom row + arrows + numpad -->
+                <div class="key-row bottom-row">
+                    <div class="key key-pause" data-key="Pause">Pause<br/>Break</div>
+                    <div class="key key-alt" data-key="AltLeft">Alt</div>
+                    <div class="key key-space" data-key="Space">Space</div>
+                    <div class="key key-capslock" data-key="CapsLock">Caps<br/>Lock</div>
+                    <div class="key key-rubout" data-key="Rubout">Rubout</div>
+                    <div class="half-gap"></div>
+                    <div class="key arrow-key" data-key="ArrowLeft">←</div>
+                    <div class="key arrow-key" data-key="ArrowDown">↓</div>
+                    <div class="key arrow-key" data-key="ArrowRight">→</div>
+                    <div class="half-gap"></div>
+					<div class="shim-gap"></div>
+                    <div class="key numpad-key numpad-zero" data-key="Numpad0">0</div>
+                    <div class="key numpad-key" data-key="NumpadDecimal">.</div>
+                    <div class="numpad-spacer"></div>
+                </div>
+            </div>
+            <!-- Trackball Housing -->
+            <div class="trackball-housing-semicircle">
+                <div class="trackball-well">
+                    <div class="trackball-ball" id="trackball">
+                        <div class="ball-highlight"></div>
+                    </div>
+                </div>
+            </div>
+            </div><!-- end keyboard-body -->
+        </div><!-- end keyboard-unit ICON 2 rendered -->
+        
+        <!-- Photo Keyboard - ICON 2 (hidden by default) -->
+        <div class="keyboard-unit icon2-hardware photo-keyboard">
+            <div class="photo-keyboard-wrapper">
+                <img src="icon-keyboard.png" alt="ICON 2 Keyboard Photo" class="keyboard-photo-image">
+                <!-- Clickable overlays positioned over keys -->
+                <div class="photo-keyboard-overlays" id="photo-keyboard-overlays">
+                    <!-- Overlays will be generated by JavaScript -->
+                </div>
+            </div>
+        </div>
+        
+        <!-- Keyboard Unit - CEMCORP Rendered -->
+        <div class="keyboard-unit cemcorp-hardware cemcorp-keyboard">
+            <div class="cemcorp-keyboard-body">
+            <div class="cemcorp-keyboard-housing">
+                <!-- Row 1: ACTION + F1-F12 + ACTION -->
+                <div class="cemcorp-key-row">
+                    <div class="cemcorp-key cemcorp-action-key cemcorp-grey-key" data-key="ActionL">ACTION</div>
+                    <div class="cemcorp-key cemcorp-function-key" data-key="F1">F1</div>
+                    <div class="cemcorp-key cemcorp-function-key" data-key="F2">F2</div>
+                    <div class="cemcorp-key cemcorp-function-key" data-key="F3">F3</div>
+                    <div class="cemcorp-key cemcorp-function-key" data-key="F4">F4</div>
+                    <div class="cemcorp-key cemcorp-function-key" data-key="F5">F5</div>
+                    <div class="cemcorp-key cemcorp-function-key" data-key="F6">F6</div>
+                    <div class="cemcorp-key cemcorp-function-key" data-key="F7">F7</div>
+                    <div class="cemcorp-key cemcorp-function-key" data-key="F8">F8</div>
+                    <div class="cemcorp-key cemcorp-function-key" data-key="F9">F9</div>
+                    <div class="cemcorp-key cemcorp-function-key" data-key="F10">F10</div>
+                    <div class="cemcorp-key cemcorp-function-key" data-key="F11">F11</div>
+                    <div class="cemcorp-key cemcorp-function-key" data-key="F12">F12</div>
+                    <div class="cemcorp-key cemcorp-action-key cemcorp-grey-key" data-key="ActionR">ACTION</div>
+                </div>
+                
+                <!-- Row 2: Number row -->
+                <div class="cemcorp-key-row">
+                    <div class="cemcorp-key" data-key="Escape">ESC</div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="1"><span class="cemcorp-top">!</span><span class="cemcorp-bottom">1</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="2"><span class="cemcorp-top">@</span><span class="cemcorp-bottom">2</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="3"><span class="cemcorp-top">#</span><span class="cemcorp-bottom">3</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="4"><span class="cemcorp-top">$</span><span class="cemcorp-bottom">4</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="5"><span class="cemcorp-top">%</span><span class="cemcorp-bottom">5</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="6"><span class="cemcorp-top">^</span><span class="cemcorp-bottom">6</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="7"><span class="cemcorp-top">&</span><span class="cemcorp-bottom">7</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="8"><span class="cemcorp-top">*</span><span class="cemcorp-bottom">8</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="9"><span class="cemcorp-top">(</span><span class="cemcorp-bottom">9</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="0"><span class="cemcorp-top">)</span><span class="cemcorp-bottom">0</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="-"><span class="cemcorp-top">_</span><span class="cemcorp-bottom">-</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="="><span class="cemcorp-top">+</span><span class="cemcorp-bottom">=</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="`"><span class="cemcorp-top">~</span><span class="cemcorp-bottom">`</span></div>
+                    <div class="cemcorp-key cemcorp-backspace-key" data-key="Backspace">←</div>
+                    <div class="cemcorp-key cemcorp-reset-key" data-key="Reset">Reset</div>
+                    <div class="cemcorp-numpad-gap"></div>
+                    <div class="cemcorp-key cemcorp-home-key" data-key="HomeClr">HOME<br/>CLR</div>
+                    <div class="cemcorp-key cemcorp-numpad-key" data-key="NumpadAdd">+</div>
+                    <div class="cemcorp-key cemcorp-numpad-key" data-key="NumpadMultiply">×</div>
+                    <div class="cemcorp-key cemcorp-numpad-key" data-key="NumpadDivide">÷</div>
+                </div>
+                
+                <!-- Row 3: Tab row -->
+                <div class="cemcorp-key-row">
+                    <div class="cemcorp-key cemcorp-tab-key" data-key="Tab">⇥</div>
+                    <div class="cemcorp-key" data-key="q">Q</div>
+                    <div class="cemcorp-key" data-key="w">W</div>
+                    <div class="cemcorp-key" data-key="e">E</div>
+                    <div class="cemcorp-key" data-key="r">R</div>
+                    <div class="cemcorp-key" data-key="t">T</div>
+                    <div class="cemcorp-key" data-key="y">Y</div>
+                    <div class="cemcorp-key" data-key="u">U</div>
+                    <div class="cemcorp-key" data-key="i">I</div>
+                    <div class="cemcorp-key" data-key="o">O</div>
+                    <div class="cemcorp-key" data-key="p">P</div>
+                    <div class="cemcorp-key" data-key="EAcute">É</div>
+                    <div class="cemcorp-key" data-key="CCedilla">Ç</div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="CircumflexDiaeresis"><span class="cemcorp-top">^</span><span class="cemcorp-bottom">¨</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="["><span class="cemcorp-top">{</span><span class="cemcorp-bottom">[</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="]"><span class="cemcorp-top">}</span><span class="cemcorp-bottom">]</span></div>
+                    <div class="cemcorp-numpad-gap"></div>
+                    <div class="cemcorp-key cemcorp-numpad-key" data-key="Numpad7">7</div>
+                    <div class="cemcorp-key cemcorp-numpad-key" data-key="Numpad8">8</div>
+                    <div class="cemcorp-key cemcorp-numpad-key" data-key="Numpad9">9</div>
+                    <div class="cemcorp-key cemcorp-numpad-key" data-key="NumpadSubtract">-</div>
+                </div>
+                
+                <!-- Row 4: Caps row -->
+                <div class="cemcorp-key-row">
+                    <div class="cemcorp-key cemcorp-ctrl-key cemcorp-grey-key" data-key="ControlLeft">CTRL</div>
+                    <div class="cemcorp-key" data-key="a">A</div>
+                    <div class="cemcorp-key" data-key="s">S</div>
+                    <div class="cemcorp-key" data-key="d">D</div>
+                    <div class="cemcorp-key" data-key="f">F</div>
+                    <div class="cemcorp-key" data-key="g">G</div>
+                    <div class="cemcorp-key" data-key="h">H</div>
+                    <div class="cemcorp-key" data-key="j">J</div>
+                    <div class="cemcorp-key" data-key="k">K</div>
+                    <div class="cemcorp-key" data-key="l">L</div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key=";"><span class="cemcorp-top">:</span><span class="cemcorp-bottom">;</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="'"><span class="cemcorp-top">"</span><span class="cemcorp-bottom">'</span></div>
+                    <div class="cemcorp-key cemcorp-enter-key cemcorp-grey-key" data-key="Enter">ENTER</div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="\"><span class="cemcorp-top">ß</span><span class="cemcorp-bottom">\</span></div>
+                    <div class="cemcorp-key cemcorp-numlock-key" data-key="NumLock"><span class="cemcorp-curlock-led" id="cemcorp-curlock-led">●</span><br/>CUR<br/>LOCK</div>
+					<div class="cemcorp-numpad-gap"></div>
+                    <div class="cemcorp-key cemcorp-numpad-key" data-key="Numpad4">4</div>
+                    <div class="cemcorp-key cemcorp-numpad-key cemcorp-dual-char" data-key="Numpad5"><span class="cemcorp-top">↑</span><span class="cemcorp-bottom">5</span></div>
+                    <div class="cemcorp-key cemcorp-numpad-key" data-key="Numpad6">6</div>
+                    <div class="cemcorp-key cemcorp-numpad-key" data-key="NumpadComma">,</div>
+                </div>
+                
+                <!-- Row 5: Shift row -->
+                <div class="cemcorp-key-row">
+                    <div class="cemcorp-key cemcorp-shift-key cemcorp-grey-key" data-key="ShiftLeft">SHIFT</div>
+                    <div class="cemcorp-key" data-key="z">Z</div>
+                    <div class="cemcorp-key" data-key="x">X</div>
+                    <div class="cemcorp-key" data-key="c">C</div>
+                    <div class="cemcorp-key" data-key="v">V</div>
+                    <div class="cemcorp-key" data-key="b">B</div>
+                    <div class="cemcorp-key" data-key="n">N</div>
+                    <div class="cemcorp-key" data-key="m">M</div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key=","><span class="cemcorp-top">&lt;</span><span class="cemcorp-bottom">,</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="."><span class="cemcorp-top">&gt;</span><span class="cemcorp-bottom">.</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="/"><span class="cemcorp-top">?</span><span class="cemcorp-bottom">/</span></div>
+                    <div class="cemcorp-key cemcorp-shift-key cemcorp-grey-key" data-key="ShiftRight">SHIFT</div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="GuillemetsAngled"><span class="cemcorp-top">»</span><span class="cemcorp-bottom">«</span></div>
+                    <div class="cemcorp-key cemcorp-help-key cemcorp-help-key-tall" data-key="Help">H<br/>E<br/>L<br/>P</div>
+					<div class="cemcorp-numpad-gap"></div>
+                    <div class="cemcorp-key cemcorp-arrow-key cemcorp-dual-char" data-key="Numpad1"><span class="cemcorp-top">←</span><span class="cemcorp-bottom">1</span></div>
+                    <div class="cemcorp-key cemcorp-arrow-key cemcorp-dual-char" data-key="Numpad2"><span class="cemcorp-top">↓</span><span class="cemcorp-bottom">2</span></div>
+                    <div class="cemcorp-key cemcorp-arrow-key cemcorp-dual-char" data-key="Numpad3"><span class="cemcorp-top">→</span><span class="cemcorp-bottom">3</span></div>
+                    <div class="cemcorp-key cemcorp-numpad-enter-tall" data-key="NumpadEnter">E<br />N<br />T<br />E<br />R</div>
+                </div>
+                
+                <!-- Row 6: Bottom row -->
+                <div class="cemcorp-key-row cemcorp-bottom-row">
+                    <div class="cemcorp-key cemcorp-pause-key cemcorp-grey-key" data-key="Pause">PAUSE</div>
+                    <div class="cemcorp-key cemcorp-capslock-key" data-key="CapsLock">CAP<br/>LOCK</div>
+                    <div class="cemcorp-key cemcorp-space-key" data-key="Space"></div>
+                    <div class="cemcorp-key cemcorp-rubout-key cemcorp-grey-key" data-key="Rubout">RUBOUT</div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="\"><span class="cemcorp-top">¦</span><span class="cemcorp-bottom">\</span></div>
+					<div class="cemcorp-1key-spacer"></div>
+                    <div class="cemcorp-numpad-gap"></div>
+                    <div class="cemcorp-key cemcorp-insert-zero-wide" data-key="Numpad0"><span class="cemcorp-top">INS</span><span class="cemcorp-bottom">Ø</span></div>
+                    <div class="cemcorp-key cemcorp-dual-char" data-key="NumpadDecimal"><span class="cemcorp-top">DEL</span><span class="cemcorp-bottom">.</span></div>
+                    <div class="cemcorp-numpad-spacer"></div>
+                </div>
+            </div>
+            <!-- Trackball in top right corner -->
+            <div class="cemcorp-trackball-container">
+                <div class="trackball-well">
+                    <div class="trackball-ball" id="cemcorp-trackball">
+                        <div class="ball-highlight"></div>
+                    </div>
+                </div>
+            </div>
+            </div><!-- end cemcorp-keyboard-body -->
+        </div><!-- end keyboard-unit CEMCORP rendered -->
+
+        <!-- Photo Keyboard - CEMCORP (hidden by default) -->
+        <div class="keyboard-unit cemcorp-hardware cemcorp-photo-keyboard">
+            <div class="cemcorp-photo-keyboard-wrapper">
+                <img src="icon-cemcorp-keyboard.png" alt="CEMCORP Keyboard Photo" class="cemcorp-keyboard-photo-image">
+                <!-- Clickable overlays positioned over keys -->
+                <div class="cemcorp-photo-keyboard-overlays" id="cemcorp-photo-keyboard-overlays">
+                    <!-- Overlays will be generated by JavaScript -->
+                </div>
+            </div>
+        </div>
+        </div><!-- end keyboard-drag-wrapper -->
+    </div>
+    <script src="bitmap-font.js"></script>
+    <script src="icon-accents.js"></script>
+    <script src="programs.js"></script>
+	<script src="emulator-program.js"></script>
+    <script src="programs/build-a-bird.js"></script>
+    <script src="programs/input-test.js"></script>
+	<script src="programs/crosscountry.js"></script>
+	<script src="programs/ernies-big-splash.js"></script>
+	<script src="programs/lemonade-stand.js"></script>
+	<script src="programs/logo.js"></script>
+	<script src="programs/fur-trader.js"></script>
+	<script src="programs/mecc-expeditions.js"></script>
+	<script src="programs/math-blaster.js"></script>
+	<script src="programs/math-maze.js"></script>
+	<script src="programs/fged.js"></script>
+	<script src="programs/offshore-fishing.js"></script>
+    <script src="icon-simulator.js"></script>
+</body>
+</html>

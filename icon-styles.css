@@ -1,0 +1,1282 @@
+/* ICON 2 Simulator - Accurate Recreation Based on Real Hardware */
+:root {
+    --cream-light: #F8F6F0;
+    --cream-main: #E8E4D8;
+    --cream-dark: #D8D4C8;
+    --cream-shadow: #B8B4A8;
+    --cream-darker: #A8A498;
+    --grey-key: #C0BDB8;
+    --grey-key-dark: #A8A5A0;
+    --screen-black: #000000;
+    --screen-bezel: #3a3a3a;
+    --key-cream: #F0EEE8;
+    --key-shadow: #C8C4B8;
+    --trackball-black: #2a2a2a;
+    --trackball-highlight: #505050;
+    --text-dark: #2a2a2a;
+    --text-grey: #666666;
+    --grill-dark: #888888;
+    --led-green: #44FF44;
+    --led-off: #2a2a2a;
+}
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+body {
+    font-family: 'Arial', 'Helvetica', sans-serif;
+    background: linear-gradient(135deg, #2C3E50 0%, #4A5F7F 100%);
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    min-height: 100vh;
+    padding: 10px 20px;
+}
+.simulator-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 15px;
+    max-width: 1600px;
+    padding-top: 10px;
+    position: relative;
+}
+/* Fullscreen button (top right, fixed to viewport so it stays clear of the
+   monitor bezel regardless of how wide the simulator container grows) */
+.fullscreen-button {
+    position: fixed;
+    top: 15px;
+    right: 15px;
+    z-index: 1000;
+    background: rgba(0, 0, 0, 0.7);
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    border-radius: 6px;
+    color: #FFFFFF;
+    font-size: 24px;
+    width: 50px;
+    height: 50px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s ease;
+    backdrop-filter: blur(5px);
+}
+.fullscreen-button:hover {
+    background: rgba(0, 0, 0, 0.9);
+    border-color: rgba(255, 255, 255, 0.6);
+    transform: scale(1.05);
+}
+.fullscreen-button:active {
+    transform: scale(0.95);
+}
+.fullscreen-icon {
+    display: block;
+    line-height: 1;
+}
+/* Power Switch (top right, below fullscreen button, fixed to viewport) */
+.power-switch {
+    position: fixed;
+    top: 80px;
+    right: 15px;
+    z-index: 1000;
+    width: 45px;
+    height: 70px;
+    background: linear-gradient(180deg, #2a2a2a 0%, #1a1a1a 100%);
+    border: 2px solid #0a0a0a;
+    border-radius: 4px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-around;
+    padding: 8px 0;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.1);
+    transition: all 0.2s ease;
+}
+.power-switch:hover {
+    background: linear-gradient(180deg, #3a3a3a 0%, #2a2a2a 100%);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.15);
+}
+.power-switch:active {
+    box-shadow: 0 2px 4px rgba(0,0,0,0.5), inset 0 2px 4px rgba(0,0,0,0.5);
+}
+.power-switch.on {
+    background: linear-gradient(180deg, #3a3a3a 0%, #2a2a2a 100%);
+}
+.power-label {
+    font-family: 'Courier New', monospace;
+    font-size: 18px;
+    font-weight: bold;
+    color: #999;
+    text-shadow: 0 1px 0 rgba(0,0,0,0.5);
+}
+.power-switch.on .power-label.on {
+    color: #fff;
+}
+.power-switch:not(.on) .power-label.off {
+    color: #fff;
+}
+/* System Selector (top left, fixed to viewport so it -- and the keyboard
+   toggle / opacity slider nested inside it -- stay clear of the monitor
+   bezel regardless of container width) */
+.system-selector {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.selector-button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    transition: filter 0.15s ease;
+}
+.selector-button:hover {
+    filter: brightness(1.1);
+}
+.selector-button:active {
+    filter: brightness(0.9);
+}
+/* LED indicator */
+.led {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #1a3a1a;
+    border: 2px solid #0a0a0a;
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.5);
+    transition: all 0.2s ease;
+}
+.led.active {
+    background: #00ff00;
+    box-shadow: 0 0 8px #00ff00, inset 0 1px 2px rgba(255,255,255,0.3);
+}
+/* Dymo-style embossed label */
+.dymo-label {
+    background: linear-gradient(180deg, #e8e0d0 0%, #d8d0c0 100%);
+    border: 1px solid #a89878;
+    border-radius: 3px;
+    padding: 6px 12px;
+    font-family: 'Arial', sans-serif;
+    font-size: 11px;
+    font-weight: bold;
+    color: #000;
+    text-align: center;
+    line-height: 1.3;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    box-shadow: 
+        0 2px 4px rgba(0,0,0,0.3),
+        inset 0 1px 0 rgba(255,255,255,0.5),
+        inset 0 -1px 0 rgba(0,0,0,0.1);
+    text-shadow: 0 1px 0 rgba(255,255,255,0.5);
+}
+
+/* Keyboard Style Toggle */
+.keyboard-toggle {
+    margin-top: 20px;
+    padding: 8px 12px;
+    background: rgba(0, 0, 0, 0.6);
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.toggle-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.toggle-label input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+}
+
+.opacity-control {
+    margin-top: 10px;
+    padding: 8px 12px;
+    background: rgba(0, 0, 0, 0.6);
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.opacity-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    user-select: none;
+}
+
+.opacity-value {
+    color: #fff;
+    font-size: 12px;
+    font-weight: 500;
+    min-width: 32px;
+    text-align: right;
+}
+
+.opacity-control input[type="range"] {
+    width: 100%;
+    cursor: pointer;
+}
+
+/* Font Selection Control */
+.font-control {
+    margin-top: 10px;
+    padding: 8px 12px;
+    background: rgba(0, 0, 0, 0.6);
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.font-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    user-select: none;
+}
+
+#font-selector {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 8px;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 3px;
+    background: rgba(0, 0, 0, 0.5);
+    color: #fff;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+#font-selector:focus {
+    outline: none;
+    border-color: rgba(255, 255, 255, 0.6);
+}
+
+/* ==================== KEYBOARD DRAG/SCALE WRAPPER ==================== */
+/* Transform (translate + scale) is applied here via JS; wrapping all four
+   keyboard variants (rendered/photo x ICON2/CEMCORP) in one element means
+   the drag/scale controls work identically regardless of which is visible.
+   position:relative here only affects THIS element's own direct children
+   (the on-keyboard handle below) -- it doesn't change the positioning
+   context for deeper descendants like the trackball housings, since those
+   already resolve against their own nearer positioned ancestors. */
+#keyboard-drag-wrapper {
+    position: relative;
+    transform-origin: top center;
+    /* transition only applied momentarily by JS during reset, for a smooth
+       animate-back-to-default effect; not set here to keep live dragging
+       from feeling laggy */
+}
+
+/* Small always-present grab handle sitting just above/left of the keyboard's
+   top-left corner (near the Left Action key), so dragging is discoverable
+   right on the keyboard rather than requiring a distant control */
+.kb-onkeyboard-handle {
+    position: absolute;
+    top: -16px;
+    left: -16px;
+    width: 32px;
+    height: 32px;
+    background: linear-gradient(180deg, #3a3a3a 0%, #2a2a2a 100%);
+    border: 2px solid rgba(255, 255, 255, 0.4);
+    border-radius: 50%;
+    color: #fff;
+    font-size: 15px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    user-select: none;
+    z-index: 500;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.kb-onkeyboard-handle:hover {
+    background: linear-gradient(180deg, #4a4a4a 0%, #3a3a3a 100%);
+    transform: scale(1.08);
+}
+
+.kb-onkeyboard-handle.dragging {
+    cursor: grabbing;
+    background: linear-gradient(180deg, #555 0%, #444 100%);
+}
+
+.keyboard-position-control {
+    margin-top: 10px;
+    padding: 8px 12px;
+    background: rgba(0, 0, 0, 0.6);
+    border-radius: 4px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.kb-control-row {
+    margin-bottom: 8px;
+}
+
+/* Title + editable X,Y coordinates on one compact line. The title itself
+   (not the inputs) is the focusable target for arrow-key nudging, so typing
+   in the coordinate boxes doesn't fight with the nudge behavior. */
+.kb-position-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.kb-position-title {
+    cursor: pointer;
+    outline: none;
+    border-radius: 3px;
+    padding: 2px 4px;
+    margin: -2px -4px;
+    transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kb-position-title:hover {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.kb-position-title:focus {
+    background: rgba(100, 180, 255, 0.15);
+    box-shadow: 0 0 0 2px rgba(100, 180, 255, 0.3);
+}
+
+.kb-position-inputs {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+}
+
+.kb-coord-input {
+    width: 42px;
+    padding: 2px 4px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 3px;
+    color: #fff;
+    font-size: 12px;
+    font-family: 'Courier New', monospace;
+    text-align: right;
+}
+
+.kb-coord-input:focus {
+    outline: none;
+    border-color: #6cf;
+    background: rgba(100, 180, 255, 0.15);
+}
+
+.kb-coord-comma {
+    color: rgba(255, 255, 255, 0.6);
+    font-size: 12px;
+}
+
+.kb-position-hint {
+    display: block;
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 10px;
+    margin-top: 4px;
+}
+
+.keyboard-position-control input[type="range"] {
+    width: 100%;
+    cursor: pointer;
+    margin-bottom: 8px;
+}
+
+.kb-reset-button {
+    width: 100%;
+    padding: 6px 10px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 4px;
+    color: #fff;
+    font-size: 11px;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.kb-reset-button:hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+
+.toggle-text {
+    color: #fff;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+/* Photo Keyboard Styling */
+.keyboard-photo-image {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-width: 1289px;  /* matches rendered keyboard-housing content width */
+}
+
+.photo-keyboard {
+    transform: scale(1.0);
+}
+
+/* Hide photo keyboard by default, show rendered */
+.simulator-container .photo-keyboard {
+    display: none;
+}
+
+.simulator-container:not(.photo-keyboard-mode) .keyboard-unit:not(.photo-keyboard):not(.cemcorp-hardware) {
+    display: block;
+}
+
+.simulator-container.photo-keyboard-mode .keyboard-unit:not(.photo-keyboard):not(.cemcorp-hardware) {
+    display: none;
+}
+
+.simulator-container.photo-keyboard-mode .photo-keyboard {
+    display: block;
+}
+
+/* Fullscreen mode styles */
+.simulator-container:fullscreen,
+.simulator-container:-webkit-full-screen,
+.simulator-container:-moz-full-screen,
+.simulator-container:-ms-fullscreen {
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    background: linear-gradient(135deg, #1a1a1a 0%, #2a2a2a 100%);
+    justify-content: center;
+    padding: 20px;
+    gap: 20px;
+}
+/* Scale up monitor in fullscreen */
+.simulator-container:fullscreen .monitor-container,
+.simulator-container:-webkit-full-screen .monitor-container,
+.simulator-container:-moz-full-screen .monitor-container,
+.simulator-container:-ms-fullscreen .monitor-container {
+    width: auto;
+    max-width: 90vw;
+    max-height: 60vh;
+}
+.simulator-container:fullscreen .monitor-unit,
+.simulator-container:-webkit-full-screen .monitor-unit,
+.simulator-container:-moz-full-screen .monitor-unit,
+.simulator-container:-ms-fullscreen .monitor-unit {
+    width: auto;
+    max-width: 90vw;
+    max-height: 60vh;
+}
+/* Scale up keyboard in fullscreen */
+.simulator-container:fullscreen .keyboard-unit,
+.simulator-container:-webkit-full-screen .keyboard-unit,
+.simulator-container:-moz-full-screen .keyboard-unit,
+.simulator-container:-ms-fullscreen .keyboard-unit {
+    transform: scale(1.2);
+}
+/* ==================== HARDWARE SWITCHING ==================== */
+/* Hide CEMCORP hardware by default, show ICON 2 */
+.cemcorp-hardware {
+    display: none;
+}
+.icon2-hardware {
+    display: block;
+}
+/* When simulator has cemcorp class, swap visibility */
+.simulator-container.cemcorp-mode .cemcorp-hardware {
+    display: block;
+}
+.simulator-container.cemcorp-mode .icon2-hardware {
+    display: none;
+}
+/* ==================== MONITOR CONTAINER ==================== */
+.monitor-container {
+    position: relative;
+    display: inline-block;
+}
+/* ==================== MONITOR UNIT ==================== */
+.monitor-unit {
+    position: relative;
+    width: 989px;
+}
+/* CEMCORP monitor: the photo has a slight perspective skew (screen cutout
+   is ~15px narrower at the bottom than the top), so the bezel is sized to
+   the NARROWEST point of the cutout rather than its widest, ensuring the
+   canvas never overlaps the bezel at any height (small extra gap appears
+   near the top as a result, which is unavoidable with a rectangular
+   canvas against a trapezoidal cutout) */
+.cemcorp-hardware.monitor-unit {
+    width: 1526px;
+}
+.monitor-image {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+#icon-screen {
+    position: absolute;
+    /* Canvas locked to EXACT native resolution (640x480, no scaling at all).
+       The bezel image itself is sized (via .monitor-unit width) so the
+       screen cutout lines up with this fixed-size canvas -- this avoids
+       ANY fractional/non-integer scaling of the canvas, which was causing
+       uneven pixel duplication that image-rendering:pixelated can't fully
+       correct. The bezel now overhangs the canvas slightly (by design --
+       see the letterbox note below) rather than the canvas being stretched
+       to fit the bezel. */
+    top: 166px;
+    left: 176px;
+    width: 640px;
+    height: 480px;
+    opacity: 0.50;
+    image-rendering: -moz-crisp-edges;
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: pixelated;
+    z-index: 10;
+}
+/* Canvas positioning for CEMCORP monitor -- same exact-resolution approach */
+.simulator-container.cemcorp-mode #icon-screen {
+    top: 160px;
+    left: 441px;
+    width: 640px;
+    height: 480px;
+}
+/* CEMCORP front bezel power indicator */
+.cemcorp-power-indicator {
+    position: absolute;
+    top: 1027px;
+    left: 812px;
+    transform: translateX(-50%);
+    width: 8px;
+    height: 14px;
+    background: #1a0800;
+    border-radius: 2px;
+    opacity: 0;
+    transition: opacity 0.3s ease, box-shadow 0.3s ease;
+}
+/* Red-orange glow when CEMCORP is powered on -- reminiscent of the warm
+   amber-red LED indicators on 80s/90s power distribution units, rather
+   than a pure/saturated red */
+.simulator-container.cemcorp-mode.powered-on .cemcorp-power-indicator {
+    opacity: 1;
+    background: #ff3c00;
+    box-shadow: 
+        0 0 6px #ff3c00,
+        0 0 14px #ff5500,
+        inset 0 1px 2px rgba(255, 210, 160, 0.4);
+}
+/* ==================== KEYBOARD UNIT ==================== */
+.keyboard-unit {
+    position: relative;
+    transform: scale(1.05);
+    transform-origin: top center;
+}
+/* keyboard-body: single gradient surface for housing + trackball */
+.keyboard-body {
+    position: relative;
+    /* Make room above for the trackball bump */
+    padding-top: 130px;
+    margin-top: -130px;
+    /* Single gradient covers the entire compound shape */
+    background: linear-gradient(145deg, var(--cream-light), var(--cream-main));
+    /* drop-shadow follows the clip-path compound shape (set by JS) */
+    filter:
+        drop-shadow(0 12px 35px rgba(0, 0, 0, 0.4))
+        drop-shadow(0 2px 3px rgba(0, 0, 0, 0.15));
+    /* clip-path is set dynamically by JS after measuring keyboard-housing */
+}
+.keyboard-housing {
+    background: transparent;  /* gradient comes from .keyboard-body */
+    padding: 25px 168px 30px 30px;
+    border-radius: 10px;
+    position: relative;
+    /* No box-shadow - it would create a seam at the trackball join */
+}
+.key-row {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 6px;
+    align-items: flex-start;
+}
+.bottom-row {
+    margin-bottom: 0;
+}
+.function-gap {
+    width: 18px;
+}
+.half-gap {
+    width: 19px;
+}
+.full-key-gap {
+    width: 19px;
+}
+.shim-gap {
+    margin-left: -2px;
+}
+/* ==================== KEYS ==================== */
+.key {
+    background: linear-gradient(180deg, var(--key-cream), var(--cream-dark));
+    border: 1px solid var(--cream-shadow);
+    border-radius: 3px;
+    min-width: 42px;
+    height: 42px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-dark);
+    cursor: pointer;
+    user-select: none;
+    position: relative;
+    box-shadow: 
+        0 3px 0 var(--key-shadow),
+        0 4px 6px rgba(0, 0, 0, 0.2),
+        inset 0 1px 0 rgba(255, 255, 255, 0.6);
+    transition: all 0.05s ease;
+    line-height: 1.2;
+    text-align: center;
+}
+.key:active,
+.key.active {
+    transform: translateY(2px);
+    background: linear-gradient(180deg, var(--cream-dark), var(--cream-shadow));
+    box-shadow: 
+        0 1px 0 var(--key-shadow),
+        0 2px 3px rgba(0, 0, 0, 0.2),
+        inset 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+.grey-key:active,
+.grey-key.active {
+    background: linear-gradient(180deg, var(--grey-key-dark), var(--cream-shadow));
+}
+/* Dual-character keys */
+.key.dual-char {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: 4px 6px;
+}
+.top-char {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-dark);
+    line-height: 1;
+}
+.bottom-char {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-dark);
+    line-height: 1;
+    margin-top: 4px;
+}
+/* Grey Keys */
+.grey-key {
+    background: linear-gradient(180deg, var(--grey-key), var(--grey-key-dark));
+    color: var(--text-dark);
+}
+/* Small diacritic keys */
+.small-key {
+    min-width: 42px;
+    height: 42px;
+    font-size: 11px;
+}
+/* Numpad keys */
+.numpad-key {
+    min-width: 42px;
+    height: 42px;
+}
+/* Action Keys */
+.action-key {
+    min-width: 55px;
+    font-size: 11px;
+}
+/* Extra-Wide F-Keys */
+.function-key-wide {
+    min-width: 72px;
+    font-size: 12px;
+}
+/* Standard Wide Keys */
+.key-tab       { min-width: 65px; }
+.key-backspace { min-width: 98px; }
+.key-control   { min-width: 78px; }
+.key-backslash { min-width: 75px; }
+.key-enter     { min-width: 109px; }
+.key-lshift    { min-width: 112px; }
+.key-rshift    { min-width: 122px; }
+/* Bottom Row Special Keys */
+.key-pause    { min-width: 72px;  font-size: 11px; }
+.key-alt      { min-width: 56px; }
+.key-space    { min-width: 390px; }
+.key-capslock { min-width: 60px;  font-size: 11px; }
+.key-rubout   { min-width: 112px; }
+/* ==================== NUMPAD & INDICATORS ==================== */
+.numpad-plus {
+    height: 89px;
+    min-width: 42px;
+    margin-bottom: -47px;
+}
+.numpad-enter {
+    height: 89px;
+    min-width: 42px;
+    margin-bottom: -47px;
+}
+.numpad-spacer {
+    min-width: 47px;
+    height: 42px;
+    visibility: hidden;
+}
+.numpad-zero {
+    min-width: 89px;
+}
+/* Compact lock indicators - horizontal layout */
+.indicator-compact {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 41px;
+    height: 42px;
+}
+.indicator-led {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--led-off);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+    flex-shrink: 0;
+}
+.indicator-led.active {
+    background: var(--led-green);
+    box-shadow: 
+        0 0 8px var(--led-green),
+        inset 0 1px 2px rgba(255, 255, 255, 0.6);
+}
+.indicator-label-tiny {
+    font-size: 7px;
+    color: var(--text-grey);
+    text-align: left;
+    line-height: 1.1;
+    white-space: nowrap;
+}
+/* Arrow keys */
+.arrow-key {
+    min-width: 40px;
+    height: 40px;
+    font-size: 16px;
+}
+/* ==================== TRACKBALL ==================== */
+/*
+ * Perfect half-circle maths:
+ *   width  = W
+ *   height = W / 2          ← must be exactly half
+ *   border-radius = W/2 W/2 0 0   ← top corners only, = half width
+ *   top    = -(W/2)         ← pulls up exactly its own height so bottom
+ *                              edge sits flush with keyboard-housing top
+ *
+ * Seamless blend:
+ *   - Same gradient as .keyboard-housing (145deg, cream-light→cream-main)
+ *   - box-shadow has NO bottom component (nothing below the join line)
+ *   - right: 0 so right edges are flush
+ */
+.trackball-housing-semicircle {
+    position: absolute;
+    right: 0;
+    top: 0;              /* top of keyboard-body (which starts 130px above keys) */
+    width: 200px;
+    height: 130px;
+    /* Transparent - gradient comes from .keyboard-body parent */
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding-top: 28px;   /* nudge ball upward into the arc */
+    z-index: 2;
+}
+.trackball-well {
+    width: 80px;
+    height: 80px;
+    background: radial-gradient(circle at 40% 35%, #8a8a7a, #5a5a4a 50%, #3a3a2a);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 
+        inset 0 4px 14px rgba(0, 0, 0, 0.7),
+        inset 0 -2px 6px rgba(255, 255, 255, 0.08),
+        0 2px 4px rgba(0, 0, 0, 0.3);
+    position: relative;
+}
+.trackball-ball {
+    width: 78px;
+    height: 78px;
+    background: radial-gradient(circle at 38% 32%, 
+        #5a5a5a 0%,
+        #2a2a2a 45%, 
+        #1a1a1a 100%);
+    border-radius: 50%;
+    cursor: move;
+    box-shadow: 
+        inset -3px -3px 12px rgba(0, 0, 0, 0.9),
+        inset 3px 3px 10px rgba(255, 255, 255, 0.12),
+        0 3px 6px rgba(0, 0, 0, 0.5);
+    position: relative;
+    transition: transform 0.1s ease;
+}
+.trackball-ball:active {
+    cursor: grabbing;
+}
+.ball-highlight {
+    position: absolute;
+    top: 16%;
+    left: 24%;
+    width: 16px;
+    height: 10px;
+    background: radial-gradient(ellipse at center,
+        rgba(255, 255, 255, 0.22) 0%, 
+        rgba(255, 255, 255, 0.08) 60%, 
+        transparent 100%);
+    border-radius: 50%;
+    filter: blur(1.5px);
+    transform: rotate(-20deg);
+}
+/* ==================== RESPONSIVE DESIGN ==================== */
+@media (max-width: 1800px) {
+    .simulator-container { transform: scale(0.95);  transform-origin: top center; }
+}
+@media (max-width: 1600px) {
+    .simulator-container { transform: scale(0.85); transform-origin: top center; }
+}
+@media (max-width: 1400px) {
+    .simulator-container { transform: scale(0.7);  transform-origin: top center; }
+}
+@media (max-width: 1100px) {
+    .simulator-container { transform: scale(0.55); transform-origin: top center; }
+}
+/* ==================== ANIMATIONS ==================== */
+@keyframes power-on {
+    0%   { opacity: 0; }
+    50%  { opacity: 0.7; }
+    100% { opacity: 1; }
+}
+.screen-container.powering-on {
+    animation: power-on 1.2s ease-in-out;
+}
+
+/* ==================== CEMCORP KEYBOARD STYLES ==================== */
+.cemcorp-keyboard {
+    display: none; /* Hidden by default, shown in CEMCORP mode */
+}
+
+.simulator-container.cemcorp-mode .cemcorp-keyboard {
+    display: block;
+}
+
+.cemcorp-keyboard-body {
+    position: relative;
+    width: 1100px;
+    margin: 20px auto 0 auto;
+}
+
+.cemcorp-keyboard-housing {
+    background: linear-gradient(135deg, #f5f1e3 0%, #e8e4d5 100%);
+    padding: 12px 15px 15px 15px;
+    border-radius: 6px;
+    box-shadow: 
+        0 4px 8px rgba(0, 0, 0, 0.4),
+        inset 0 1px 2px rgba(255, 255, 255, 0.2);
+}
+
+.cemcorp-key-row {
+    display: flex;
+    gap: 3px;
+    margin-bottom: 3px;
+}
+
+.cemcorp-key {
+    background: linear-gradient(180deg, #f5f2e8 0%, #e8e4d5 50%, #dad6c5 100%);
+    border: 1px solid #a8a595;
+    border-radius: 3px;
+    color: #2a2a2a;
+    font-family: Arial, sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    text-align: center;
+    padding: 8px 4px;
+    min-width: 42px;
+    height: 38px;
+    cursor: pointer;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 
+        0 2px 4px rgba(0, 0, 0, 0.2),
+        inset 0 1px 1px rgba(255, 255, 255, 0.8);
+    transition: all 0.05s;
+}
+
+.cemcorp-key:active {
+    background: linear-gradient(180deg, #dad6c5 0%, #ccc8b5 100%);
+    transform: translateY(1px);
+    box-shadow: 
+        0 1px 2px rgba(0, 0, 0, 0.3),
+        inset 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+/* Grey keys for special functions */
+.cemcorp-grey-key {
+    background: linear-gradient(180deg, #b8b8b8 0%, #9a9a9a 50%, #7a7a7a 100%);
+    color: #2a2a2a;
+}
+
+.cemcorp-grey-key:active {
+    background: linear-gradient(180deg, #9a9a9a 0%, #7a7a7a 100%);
+}
+
+/* Dual character keys */
+.cemcorp-dual-char {
+    flex-direction: column;
+    padding: 4px 4px;
+    line-height: 1;
+}
+
+.cemcorp-top {
+    font-size: 9px;
+    margin-bottom: 2px;
+}
+
+.cemcorp-bottom {
+    font-size: 12px;
+    font-weight: 700;
+}
+
+/* Blank keys */
+.cemcorp-blank-key {
+    background: transparent;
+    border: none;
+    min-width: 40px;
+    box-shadow: none;
+}
+
+/* Numpad gap spacer */
+.cemcorp-numpad-gap {
+    background: transparent;
+    border: none;
+    min-width: 15px;
+    box-shadow: none;
+}
+
+/* Alignment spacer to align HOME with 7 key */
+.cemcorp-alignment-spacer {
+    background: transparent;
+    border: none;
+    min-width: 20px;
+    box-shadow: none;
+}
+
+/* Special key sizes */
+.cemcorp-action-key {
+    min-width: 64px;
+    font-size: 9px;
+}
+
+.cemcorp-function-key {
+    min-width: 64px;
+}
+
+.cemcorp-tab-key {
+    min-width: 59px;
+}
+
+.cemcorp-ctrl-key {
+    min-width: 74px;
+}
+
+.cemcorp-shift-key {
+    min-width: 95px;
+}
+
+.cemcorp-shift-mini {
+    min-width: 48px;
+    font-size: 8px;
+}
+
+.cemcorp-backspace-key {
+    min-width: 61px;
+}
+
+.cemcorp-reset-key {
+    min-width: 40px;
+    font-size: 10px;
+}
+
+.cemcorp-home-key {
+    min-width: 40px;
+    line-height: 1.2;
+    font-size: 9px;
+}
+
+.cemcorp-enter-key {
+    min-width: 71px;
+}
+
+.cemcorp-space-key {
+    min-width: 419px;
+}
+
+.cemcorp-pause-key {
+    min-width: 70px;
+}
+
+.cemcorp-capslock-key {
+    min-width: 65px;
+    line-height: 1.2;
+}
+
+.cemcorp-rubout-key {
+    min-width: 80px;
+}
+
+.cemcorp-numlock-key {
+    line-height: 1.1;
+    font-size: 8px;
+}
+
+/* The CUR LOCK keycap carries its own indicator dot */
+.cemcorp-numlock-key .cemcorp-curlock-led {
+    color: #5a3a3a;
+}
+.cemcorp-numlock-key .cemcorp-curlock-led.active {
+    color: #ff3b2f;
+    text-shadow: 0 0 4px rgba(255, 59, 47, 0.9);
+}
+
+.cemcorp-hite-key {
+    line-height: 0.95;
+    font-size: 10px;
+    font-weight: 700;
+    min-width: 40px;
+}
+
+/* Numpad styling */
+.cemcorp-numpad-key {
+    background: linear-gradient(180deg, #f8f6ed 0%, #ebe9db 50%, #dfddc8 100%);
+}
+
+/* Arrow keys */
+.cemcorp-arrow-key {
+    font-size: 14px;
+}
+
+/* Bottom row adjustments */
+.cemcorp-bottom-row {
+    justify-content: flex-start;
+}
+
+/* Hide CEMCORP keyboard when ICON 2 is selected */
+.simulator-container:not(.cemcorp-mode) .cemcorp-keyboard {
+    display: none;
+}
+
+/* Hide ICON 2 rendered keyboard when CEMCORP is selected */
+.simulator-container.cemcorp-mode .keyboard-unit.icon2-hardware:not(.photo-keyboard) {
+    display: none;
+}
+
+/* ==================== CEMCORP PHOTO KEYBOARD ==================== */
+/* Hidden by default; shown only when BOTH cemcorp-mode AND photo-keyboard-mode are active */
+.cemcorp-photo-keyboard {
+    display: none;
+}
+
+.simulator-container.cemcorp-mode.photo-keyboard-mode .cemcorp-photo-keyboard {
+    display: block;
+}
+
+/* Hide the rendered CEMCORP keyboard when photo mode is toggled on */
+.simulator-container.cemcorp-mode.photo-keyboard-mode .cemcorp-keyboard {
+    display: none;
+}
+
+/* Override: .cemcorp-mode .cemcorp-hardware {display:block} (2 classes) otherwise
+   beats the base .cemcorp-photo-keyboard{display:none} rule (1 class) once
+   cemcorp-mode is active, keeping the photo keyboard visible even when the
+   photo-keyboard-mode checkbox is unchecked. This rule needs to match or beat
+   that specificity to correctly hide it again. */
+.simulator-container.cemcorp-mode:not(.photo-keyboard-mode) .cemcorp-photo-keyboard {
+    display: none;
+}
+
+.cemcorp-photo-keyboard-wrapper {
+    position: relative;
+    display: inline-block;
+    width: 100%;
+    max-width: 1100px;  /* matches .cemcorp-keyboard-body width so toggling
+                            doesn't shift the container / corner UI elements */
+}
+
+.cemcorp-keyboard-photo-image {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-width: 1100px;
+}
+
+.cemcorp-photo-keyboard-overlays {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.cemcorp-photo-key-overlay {
+    position: absolute;
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    pointer-events: auto;
+    transition: background-color 0.05s ease;
+    border-radius: 2px;
+}
+
+.cemcorp-photo-key-overlay:hover {
+    background: rgba(255, 255, 255, 0.15);
+    border-color: rgba(255, 255, 255, 0.3);
+}
+
+.cemcorp-photo-key-overlay:active,
+.cemcorp-photo-key-overlay.active {
+    background: rgba(0, 0, 0, 0.3);
+    border-color: rgba(0, 0, 0, 0.5);
+}
+
+/* Double-tall HELP key (spans rows 5-6) */
+.cemcorp-help-key-tall {
+    height: 79px;  /* 38px key + 3px gap + 38px key */
+    margin-bottom: -41px;  /* Pull up next row to overlap */
+}
+
+/* Double-tall numpad Enter key (spans rows 5-6) */
+.cemcorp-numpad-enter-tall {
+    height: 79px;
+    margin-bottom: -41px;
+}
+
+/* Double-wide Insert/0 key */
+.cemcorp-insert-zero-wide {
+    min-width: 87px;
+}
+
+/* Spacer for alignment */
+.cemcorp-numpad-spacer {
+    background: transparent;
+    border: none;
+    min-width: 40px;
+    box-shadow: none;
+}
+
+.cemcorp-1key-spacer {
+	background: transparent;
+    border: none;
+    min-width: 42px;
+    box-shadow: none;
+}
+/* CEMCORP Trackball in top right corner */
+.cemcorp-trackball-container {
+    position: absolute;
+    top: 20px;  /* Position above the keyboard */
+    right: 20px;
+    z-index: 10;
+}
+
+/* Active class for clicked keys (both ICON 2 and CEMCORP) */
+.cemcorp-key.active {
+    background: linear-gradient(180deg, #dad6c5 0%, #ccc8b5 100%);
+    transform: translateY(1px);
+    box-shadow: 
+        0 1px 2px rgba(0, 0, 0, 0.3),
+        inset 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.cemcorp-grey-key.active {
+    background: linear-gradient(180deg, #9a9a9a 0%, #7a7a7a 100%);
+}
+
+/* Photo Keyboard Overlays */
+.photo-keyboard-wrapper {
+    position: relative;
+    display: inline-block;
+    width: 100%;
+    max-width: 1289px;  /* matches rendered keyboard-housing content width */
+    margin-top: -110px; /* pull up so trackball bump tucks under monitor,
+                            similar to rendered keyboard's -130px trick */
+}
+
+.photo-keyboard-overlays {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none; /* Allow clicks to pass through container */
+}
+
+.photo-key-overlay {
+    position: absolute;
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    pointer-events: auto; /* Enable clicks on individual keys */
+    transition: background-color 0.05s ease;
+    border-radius: 2px;
+}
+
+.photo-key-overlay:hover {
+    background: rgba(255, 255, 255, 0.15);
+    border-color: rgba(255, 255, 255, 0.3);
+}
+
+.photo-key-overlay:active,
+.photo-key-overlay.active {
+    background: rgba(0, 0, 0, 0.3);
+    border-color: rgba(0, 0, 0, 0.5);
+}
+
+/* For debugging - uncomment to see all overlay positions */
+/*
+.photo-key-overlay {
+    border: 1px solid rgba(255, 0, 0, 0.3) !important;
+    background: rgba(255, 0, 0, 0.1) !important;
+}
+*/
+
+/* Highlights the dead key that is currently armed
+   (an Icon-QNX accent is pending and will combine with the next letter). */
+.key.dead-pending,
+.cemcorp-key.dead-pending {
+    outline: 2px solid #6cf;
+    outline-offset: -2px;
+}
+.photo-key-overlay.dead-pending,
+.cemcorp-photo-key-overlay.dead-pending {
+    outline: 2px solid #6cf;
+    outline-offset: -2px;
+    background: rgba(100, 180, 255, 0.25);
+}

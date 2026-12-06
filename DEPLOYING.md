@@ -1,0 +1,60 @@
+# Deploying the ICON Simulator
+
+The GitHub repository holds the simulator's source code only. A working
+installation also needs files that are not in the repository.
+
+## What goes on the web server
+
+Upload the whole folder to any directory on the server. All paths are
+relative to `icon-simulator.html`, so the folder can live anywhere
+(for example `/apps/ICONSimulator/` or `/icon/`).
+
+```
+icon-simulator.html          entry page
+*.js, *.css, *.png, *.webp   simulator (in the repository)
+programs/                    menu programs (in the repository)
+fonts/IBM_VGA_8x16.bin       optional IBM VGA font      (not in the repository)
+js-dos/emulators/            js-dos 8 runtime           (not in the repository)
+vice/x64.js                  VICE.js C64 runtime        (not in the repository)
+software/                    period software, one folder per program
+                                                        (not in the repository)
+```
+
+Without `js-dos/`, `vice/` or `software/`, the native programs (Input Test,
+fgED, Offshore Fishing, Build-A-Bird) still work and the emulated ones show
+an error message instead of starting. Without the font file, the "IBM VGA"
+display font option is disabled.
+
+The js-dos runtime needs `emulators.js`, `wdosbox.js`, `wdosbox.wasm`,
+`wlibzip.js` and `wlibzip.wasm`. The `wdosbox-x*` and `webrtcnet*` files are
+only needed if a program is ever switched to the DOSBox-X backend or networking.
+
+## Uploading
+
+Transfer files in **binary** mode, for uploads *and* downloads. In
+FileZilla: Edit → Settings → Transfers → FTP: File Types → Default transfer
+type → Binary. FileZilla's default "Auto" mode treats files without an
+extension (such as Math Blaster's ADD1–FRA5) and many text extensions as
+ASCII and rewrites their line endings:
+
+- an ASCII **upload** to a Linux server strips the CR from each DOS line
+  ending (CR LF → LF), so Math Blaster shows garbled problems such as
+  `=63 + 3 = 6`;
+- an ASCII **download** of a file that already has DOS line endings adds
+  another CR (CR LF → CR CR LF), so Math Blaster fails with
+  "Error Loading the File / IBM ERROR CODE: 9".
+
+A quick check: `software/math-blaster/ADD1` must be exactly 385 bytes
+(346 means stripped, 423 means doubled).
+
+## Server settings
+
+- `.wasm` files must be served as `application/wasm` (Apache does this by
+  default on current versions; otherwise add `AddType application/wasm .wasm`
+  to `.htaccess`).
+- The included `.htaccess` turns off directory listings.
+
+## Keeping runtimes or software on another host
+
+See "Where emulator files are loaded from" in `PROGRAMS.md`
+(`window.ICON_CONFIG`). The other host must send CORS headers.
