@@ -1,0 +1,17 @@
+# Source code only. These are deployed to the web server separately
+# (see DEPLOYING.md):
+
+# Period software run under emulation
+/software/
+
+# Third-party emulator runtimes (js-dos, VICE.js)
+/js-dos/
+/vice/
+
+# IBM VGA ROM font dump (optional; the simulator falls back to the ICON font)
+/fonts/*.bin
+
+# Editor / OS clutter
+*.bak*
+.DS_Store
+Thumbs.db
