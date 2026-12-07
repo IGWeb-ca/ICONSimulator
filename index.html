@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ICON Simulator: Ontario's Classroom Computer</title>
+    <meta name="description" content="A browser-based simulation of the CEMCORP / Burroughs / Unisys ICON, the networked computer built for Ontario schools in the 1980s.">
+    <style>
+        :root {
+            /* Shared with the simulator (icon-styles.css) */
+            --cream-light: #F8F6F0;
+            --cream-main: #E8E4D8;
+            --cream-dark: #D8D4C8;
+            --cream-shadow: #B8B4A8;
+            --text-dark: #2a2a2a;
+            --text-grey: #5a5a5a;
+            --slate-top: #2C3E50;
+            --slate-bottom: #4A5F7F;
+            --led-green: #44FF44;
+            --screen-cyan: #00FFFF;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            min-height: 100%;
+            background: linear-gradient(135deg, var(--slate-top) 0%, var(--slate-bottom) 100%);
+        }
+
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            color: var(--text-dark);
+            line-height: 1.6;
+            min-height: 100vh;
+            padding: 32px 20px 48px;
+        }
+
+        .page {
+            max-width: 980px;
+            margin: 0 auto;
+        }
+
+        a {
+            color: #1d4f8c;
+        }
+
+        /* ---------- Hero: a monitor bezel with a live ICON screen ---------- */
+
+        .bezel {
+            background: linear-gradient(145deg, var(--cream-light), var(--cream-main));
+            border-radius: 18px;
+            padding: 22px 22px 18px;
+            box-shadow:
+                0 12px 30px rgba(0, 0, 0, 0.45),
+                inset 0 2px 0 rgba(255, 255, 255, 0.8),
+                inset 0 -3px 0 rgba(0, 0, 0, 0.08);
+        }
+
+        .bezel-brand {
+            font-weight: bold;
+            letter-spacing: 1px;
+            color: #3a3a3a;
+            font-size: 15px;
+            margin: 0 0 10px 6px;
+        }
+
+        .screen {
+            background: #000;
+            border-radius: 10px;
+            border: 10px solid #2a2a2a;
+            box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.9), 0 0 0 2px var(--cream-shadow);
+            overflow: hidden;
+        }
+
+        #title-screen {
+            display: block;
+            width: 100%;
+            height: auto;
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+
+        .bezel-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-top: 16px;
+            flex-wrap: wrap;
+        }
+
+        .power-led {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            color: var(--text-grey);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .power-led::before {
+            content: "";
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--led-green);
+            box-shadow: 0 0 6px var(--led-green), inset 0 -2px 2px rgba(0, 0, 0, 0.3);
+            border: 1px solid #2a6a2a;
+        }
+
+        /* Keycap-style launch button */
+        .launch {
+            display: inline-block;
+            text-decoration: none;
+            color: var(--text-dark);
+            font-weight: bold;
+            font-size: 18px;
+            padding: 14px 28px;
+            border-radius: 8px;
+            background: linear-gradient(180deg, #F0EEE8, var(--cream-dark));
+            border: 1px solid var(--cream-shadow);
+            box-shadow:
+                0 4px 0 #a8a498,
+                0 6px 12px rgba(0, 0, 0, 0.25),
+                inset 0 1px 0 rgba(255, 255, 255, 0.9);
+            transition: transform 0.08s ease, box-shadow 0.08s ease;
+        }
+
+        .launch:hover {
+            background: linear-gradient(180deg, #F8F6F0, var(--cream-main));
+        }
+
+        .launch:active {
+            transform: translateY(3px);
+            box-shadow:
+                0 1px 0 #a8a498,
+                0 2px 6px rgba(0, 0, 0, 0.25),
+                inset 0 1px 0 rgba(255, 255, 255, 0.9);
+        }
+
+        .launch:focus-visible {
+            outline: 3px solid #6cf;
+            outline-offset: 3px;
+        }
+
+        .login-hint {
+            font-size: 14px;
+            color: var(--text-grey);
+        }
+
+        /* ---------- Content cards ---------- */
+
+        .card {
+            background: var(--cream-light);
+            border-radius: 12px;
+            padding: 28px 32px;
+            margin-top: 28px;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+        }
+
+        /* Dymo-tape style section label, as on the simulator's model buttons */
+        .dymo {
+            display: inline-block;
+            background: linear-gradient(180deg, #e8e0d0 0%, #d8d0c0 100%);
+            border: 1px solid #a89878;
+            border-radius: 3px;
+            padding: 5px 12px;
+            font-size: 13px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #000;
+            box-shadow:
+                0 2px 4px rgba(0, 0, 0, 0.25),
+                inset 0 1px 0 rgba(255, 255, 255, 0.5);
+            margin-bottom: 10px;
+        }
+
+        h1.visually-hidden {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip: rect(0 0 0 0);
+            white-space: nowrap;
+        }
+
+        h2 {
+            font-size: 26px;
+            line-height: 1.25;
+            margin-bottom: 14px;
+        }
+
+        h3 {
+            font-size: 18px;
+            margin: 22px 0 8px;
+        }
+
+        p + p {
+            margin-top: 12px;
+        }
+
+        .lede {
+            font-size: 18px;
+        }
+
+        /* Timeline */
+        .timeline {
+            list-style: none;
+            margin-top: 18px;
+            border-left: 3px solid var(--cream-shadow);
+            padding-left: 22px;
+        }
+
+        .timeline li {
+            position: relative;
+            padding-bottom: 16px;
+        }
+
+        .timeline li::before {
+            content: "";
+            position: absolute;
+            left: -30px;
+            top: 6px;
+            width: 13px;
+            height: 13px;
+            border-radius: 50%;
+            background: var(--cream-light);
+            border: 3px solid #4A5F7F;
+        }
+
+        .timeline .year {
+            font-weight: bold;
+            display: block;
+        }
+
+        /* Spec sheet */
+        .specs {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 10px;
+            font-size: 15px;
+        }
+
+        .specs th,
+        .specs td {
+            text-align: left;
+            vertical-align: top;
+            padding: 9px 12px;
+            border-bottom: 1px solid var(--cream-dark);
+        }
+
+        .specs th {
+            width: 26%;
+            color: var(--text-grey);
+            font-weight: bold;
+            white-space: nowrap;
+        }
+
+        .note {
+            font-size: 14px;
+            color: var(--text-grey);
+            margin-top: 10px;
+        }
+
+        /* Two machines side by side */
+        .machines {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 24px;
+            margin-top: 18px;
+        }
+
+        .machine {
+            background: linear-gradient(135deg, var(--slate-top) 0%, var(--slate-bottom) 100%);
+            border-radius: 10px;
+            padding: 16px 16px 14px;
+            color: #fff;
+        }
+
+        .machine img {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+
+        .machine h3 {
+            margin: 12px 0 4px;
+            color: #fff;
+        }
+
+        .machine p {
+            font-size: 14px;
+            color: rgba(255, 255, 255, 0.85);
+        }
+
+        /* Keycaps for keyboard instructions */
+        kbd {
+            display: inline-block;
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 13px;
+            font-weight: bold;
+            line-height: 1;
+            padding: 4px 7px;
+            border-radius: 4px;
+            background: linear-gradient(180deg, #F0EEE8, var(--cream-dark));
+            border: 1px solid var(--cream-shadow);
+            box-shadow: 0 2px 0 #a8a498;
+            white-space: nowrap;
+        }
+
+        code {
+            font-family: Consolas, "Courier New", monospace;
+            background: var(--cream-main);
+            padding: 1px 5px;
+            border-radius: 3px;
+        }
+
+        .steps {
+            margin: 12px 0 0 22px;
+        }
+
+        .steps li {
+            margin-bottom: 8px;
+        }
+
+        /* Program list */
+        .programs {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+            gap: 16px;
+            margin-top: 14px;
+        }
+
+        .program-group {
+            background: #fff;
+            border: 1px solid var(--cream-dark);
+            border-radius: 8px;
+            padding: 16px 18px;
+        }
+
+        .program-group h3 {
+            margin-top: 0;
+            font-size: 16px;
+        }
+
+        .program-group p {
+            font-size: 14px;
+            color: var(--text-grey);
+        }
+
+        .program-group ul {
+            margin: 10px 0 0 18px;
+            font-size: 15px;
+        }
+
+        .reading {
+            margin: 10px 0 0 20px;
+        }
+
+        .reading li {
+            margin-bottom: 6px;
+        }
+
+        footer {
+            margin-top: 32px;
+            text-align: center;
+            font-size: 13px;
+            color: rgba(255, 255, 255, 0.75);
+        }
+
+        footer a {
+            color: #fff;
+        }
+
+        /* The GitHub link stays hidden until its address is filled in */
+        footer a[href=""] {
+            display: none;
+        }
+
+        @media (max-width: 640px) {
+            body {
+                padding: 16px 10px 32px;
+            }
+
+            .card {
+                padding: 22px 18px;
+            }
+
+            .bezel {
+                padding: 14px 12px 14px;
+            }
+
+            .screen {
+                border-width: 6px;
+            }
+
+            h2 {
+                font-size: 22px;
+            }
+
+            .specs th {
+                white-space: normal;
+            }
+        }
+    </style>
+</head>
+<body>
+<div class="page">
+
+    <header class="bezel">
+        <div class="bezel-brand">UNISYS</div>
+        <div class="screen">
+            <canvas id="title-screen" width="640" height="200"
+                    aria-label="ICON Simulator. A simulation of the CEMCORP, Burroughs and Unisys ICON, Ontario's classroom computer, 1984 to 1994."></canvas>
+        </div>
+        <h1 class="visually-hidden">ICON Simulator</h1>
+        <div class="bezel-footer">
+            <span class="power-led">Power</span>
+            <span class="login-hint">Log in as <code>root</code>, password <code>superuser</code></span>
+            <a class="launch" href="icon-simulator.html">Power on the simulator &rarr;</a>
+        </div>
+    </header>
+
+    <main>
+
+        <section class="card">
+            <div class="dymo">About</div>
+            <h2>A computer built for Ontario's classrooms</h2>
+            <p class="lede">
+                For a decade, a generation of Ontario students learned on a computer that
+                few people outside the province ever saw. The ICON was designed to a
+                specification written by the Ontario Ministry of Education, sold only to
+                schools, and networked from the start. Then it vanished almost completely.
+            </p>
+            <p>
+                This site recreates the experience of sitting down at one: switching it
+                on, watching it boot, logging in, and choosing a program from the menu.
+                It runs entirely in your web browser.
+            </p>
+        </section>
+
+        <section class="card" id="history">
+            <div class="dymo">History</div>
+            <h2>The story of the ICON</h2>
+            <p>
+                In 1981, the Ontario Ministry of Education, under Dr. Bette Stephenson,
+                set out to bring computer literacy to every student. Rather than choose one
+                of the microcomputers already on the market, the Ministry decided to define
+                its own. Its specification, published in March 1983 as the
+                <em>Functional Requirements for Microcomputers for Educational Use in
+                Ontario Schools</em>, called for an all-in-one machine with a trackball,
+                a headphone jack, speech synthesis, a keyboard with French accented
+                characters, Intel's 80186 processor and a multitasking operating system.
+                Unusually, it was to have no disk drives of its own: every classroom
+                machine would load its programs from a shared file server over a network.
+            </p>
+            <p>
+                Robert Arn of the Canadian Advanced Technology Alliance formed the Canadian
+                Educational Microprocessor Corporation, CEMCORP, which won a $10 million
+                contract to deliver the machine, with a further $5 million set aside for
+                educational software. Microtel built the hardware, and the operating system
+                was QNX, a Unix-like real-time system from Quantum Software Systems. Schools could recover up to 75% of the cost of approved machines
+                through a provincial grant, and only the ICON qualified, bringing its price
+                from about $2,500 down to $495.
+            </p>
+            <p>
+                The first machines reached schools in small numbers in 1984, in a
+                short-lived dark brown case. Burroughs Canada was brought in to sell and
+                support them, and when Burroughs merged with Sperry in 1986 the machine
+                became the Unisys ICON. Along the way it picked up the nickname "The Bionic
+                Beaver". Several generations followed into the early 1990s: the ICON II, with a detached keyboard, an integrated
+                trackball, more memory and an internal hard disk option, and eventually
+                Intel 386-based models.
+            </p>
+            <p>
+                The ICON was politically controversial from the start. Critics pointed out
+                that other computers cost half as much, and when IBM released the more
+                powerful PC/AT in 1984 the debate reached the nightly news. Its biggest
+                weakness was software. The original idea of teachers writing and sharing
+                their own lessons gave way to courseware funded and controlled by the
+                Ministry, and there was never enough of it. By the late 1980s, PCs and
+                Macintoshes were taking over Ontario classrooms.
+            </p>
+            <p>
+                The Ministry ended all support in 1994. The Archives of Ontario reportedly
+                declined to keep examples of the hardware and software, and most of both
+                were destroyed. Today only a handful of machines survive, and almost none
+                of the ICON's own software has been recovered.
+            </p>
+
+            <ol class="timeline" aria-label="Timeline">
+                <li><span class="year">1981</span>Ontario's Ministry of Education commits to computer literacy for all students.</li>
+                <li><span class="year">1983</span>The Ministry publishes its specification; CEMCORP wins the contract.</li>
+                <li><span class="year">1984</span>The first ICONs, in dark brown cases, arrive in Ontario schools.</li>
+                <li><span class="year">1986</span>Burroughs and Sperry merge; the Burroughs ICON becomes the Unisys ICON.</li>
+                <li><span class="year">Late 1980s to early 1990s</span>New generations, including the ICON 2 and 386-based models, while PCs and Macintoshes spread through schools.</li>
+                <li><span class="year">1994</span>The Ministry ends all support for the ICON.</li>
+            </ol>
+
+            <h3>The original ICON at a glance</h3>
+            <table class="specs">
+                <tr><th scope="row">Processor</th><td>Intel 80186 at 7.16 MHz</td></tr>
+                <tr><th scope="row">Memory</th><td>384 KB (1 MB in the ICON-II)</td></tr>
+                <tr><th scope="row">Display</th><td>EGA colour monitor on a tilt-and-swivel mount; NAPLPS (Telidon) graphics</td></tr>
+                <tr><th scope="row">Sound</th><td>Texas Instruments TMS5220 speech synthesizer, headphone output</td></tr>
+                <tr><th scope="row">Input</th><td>Full keyboard with French accents, and a trackball</td></tr>
+                <tr><th scope="row">Storage</th><td>None in the workstation. Everything came from the LexICON file server: a 10 MB hard disk (later 64 MB) and a 5.25" floppy drive</td></tr>
+                <tr><th scope="row">Network</th><td>ARCNET, linking a classroom of ICONs to the LexICON</td></tr>
+                <tr><th scope="row">Operating system</th><td>QNX, from Quantum Software Systems</td></tr>
+            </table>
+            <p class="note">
+                Titles written for the ICON included <em>The Bartlett Saga</em>,
+                <em>Northwest Fur Trader</em>, <em>Offshore Fishing</em>, <em>Spectricon</em>,
+                <em>Math Maze</em>, <em>Robot R&amp;D</em> and <em>A Day in the Life Of</em>,
+                along with Watcom's programming languages and the notorious
+                <em>Chat</em> messaging program.
+            </p>
+        </section>
+
+        <section class="card" id="simulator">
+            <div class="dymo">The project</div>
+            <h2>About the ICON Simulator</h2>
+            <p>
+                With no next to no surviving hardware or software and only a few
+                working machines in the world, very few people today have access to a working ICON.
+				<a href="https://github.com/danifunker/icon-emu">Efforts to emulate the real hardware</a> are in active progress,
+                but software to run on it is not widely available. The ICON Simulator takes the
+                opposite approach: instead of emulating the 80186 processor and QNX, it
+                simulates what using an ICON looked and felt like. It is built from
+                surviving photographs, screenshots, documentation and the memories of
+                people who used one.
+            </p>
+
+            <div class="machines">
+                <figure class="machine">
+                    <img src="preview-icon2.webp" width="900" height="953"
+                         alt="The simulated ICON 2: a beige Unisys monitor showing the ICONIX login screen, above its keyboard and trackball.">
+                    <h3>ICON 2</h3>
+                    <p>The later model, with the ICONIX login screen and the ICON 2 keyboard.</p>
+                </figure>
+                <figure class="machine">
+                    <img src="preview-cemcorp.webp" width="900" height="977"
+                         alt="The simulated CEMCORP ICON: the one-piece workstation with its built-in keyboard and trackball, showing the cyan Unisys ICON boot screen.">
+                    <h3>CEMCORP</h3>
+                    <p>The original one-piece workstation, booting to a QNX text login.</p>
+                </figure>
+            </div>
+
+            <h3>What you can do</h3>
+            <ul class="steps">
+                <li>Choose either machine, switch it on and watch it run its diagnostics and boot.</li>
+                <li>Log in and pick programs from a numbered menu, just as students did.</li>
+                <li>Type on your own keyboard, or click the on-screen keyboards, drawn or
+                    photographed, including the ICON's accent keys and Action keys.</li>
+                <li>Roll the trackball with your mouse, and adjust the screen, the volume and
+                    the display font.</li>
+            </ul>
+
+            <h3>The programs</h3>
+            <div class="programs">
+                <div class="program-group">
+                    <h3>Reconstructions</h3>
+                    <p>Lost ICON programs rebuilt from surviving screenshots, printed material and recollections.</p>
+                    <ul>
+                        <li>fgED</li>
+                        <li>Offshore Fishing <small>(in progress)</small></li>
+                    </ul>
+                </div>
+                <div class="program-group">
+                    <h3>Titles the ICON also had</h3>
+                    <p>The DOS versions of programs that were reportedly ported to the ICON, running in an emulated PC.</p>
+                    <ul>
+                        <li>Crosscountry Canada</li>
+                        <li>Ernie's Big Splash</li>
+                        <li>Lemonade Stand</li>
+                    </ul>
+                </div>
+                <div class="program-group">
+                    <h3>Period stand-ins</h3>
+                    <p>Educational software from the same era, filling in for ICON titles that are lost.</p>
+                    <ul>
+                        <li>PC Logo</li>
+                        <li>Fur Trader</li>
+                        <li>Math Blaster!</li>
+                        <li>Math Maze</li>
+                        <li>MECC Expeditions <small>(Commodore 64)</small></li>
+                    </ul>
+                </div>
+            </div>
+
+            <h3>Getting started</h3>
+            <ol class="steps">
+                <li>Open the simulator and press the power switch at the top right.
+                    The <strong>ICON 2</strong> and <strong>CEMCORP</strong> buttons at the
+                    top left choose the machine.</li>
+                <li>Log in with the user name <code>root</code> and the password <code>superuser</code>.</li>
+                <li>Type a program's number and press <kbd>Enter</kbd>.</li>
+                <li>Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to return to the menu
+                    (<kbd>Esc</kbd> also leaves the Commodore 64 program).</li>
+            </ol>
+            <p class="note">
+                Best on a desktop or laptop with a physical keyboard. On a modern keyboard,
+                <kbd>F13</kbd> and <kbd>F14</kbd> stand in for the ICON's two Action keys.
+            </p>
+        </section>
+
+        <section class="card" id="help">
+            <div class="dymo">Can you help?</div>
+            <h2>Remember the ICON?</h2>
+            <p>
+                Almost everything about the ICON's software now survives only in people's
+                memories. If you used one, and especially if you still have screenshots,
+                photographs, manuals, printouts, floppy disks or a working machine, your
+                recollections can make this simulation more faithful.
+            </p>
+
+            <h3>Further reading</h3>
+            <ul class="reading">
+                <li><a href="https://en.wikipedia.org/wiki/Unisys_ICON">ICON (microcomputer)</a>, Wikipedia</li>
+                <li><a href="https://museum.eecs.yorku.ca/items/show/350">CEMCorp ICON</a>, York University Computer Museum</li>
+                <li><a href="https://www.computernostalgia.net/articles/icon.html">The ICON</a>, Computer Nostalgia</li>
+            </ul>
+        </section>
+
+    </main>
+
+    <footer>
+        <p>
+            ICON Simulator &copy; 2026 Rob Fallon.
+            Licensed under the <a href="https://polyformproject.org/licenses/noncommercial/1.0.0">PolyForm Noncommercial License 1.0.0</a>.
+            <a href="https://github.com/IGWeb-ca/ICONSimulator">Source code on GitHub</a>
+        </p>
+        <p>
+            ICON, CEMCORP, Burroughs, Unisys and QNX are names of their respective owners.
+            This is an independent preservation project and is not affiliated with any of them.
+        </p>
+    </footer>
+</div>
+
+<script src="bitmap-font.js"></script>
+<script>
+(function () {
+    // Draw the title in the simulator's own ICON bitmap font.
+    const canvas = document.getElementById('title-screen');
+    if (!canvas || typeof BitmapFont === 'undefined') return;
+    const ctx = canvas.getContext('2d');
+    const font = new BitmapFont(ctx);
+
+    const white = '#FFFFFF';
+    const cyan = '#00FFFF';
+
+    function centre8(text) { return Math.round((640 - text.length * 8) / 2); }
+    function centre16(text) { return Math.round((640 - text.length * 16) / 2); }
+
+    const title = 'ICON SIMULATOR';
+    const lines = [
+        'CEMCORP / Burroughs / Unisys ICON',
+        "Ontario's classroom computer, 1984 - 1994"
+    ];
+    const prompt = 'Login: ';
+
+    let cursorOn = true;
+
+    function draw() {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        font.drawText16x16(title, centre16(title), 36, white);
+        font.drawText8x16(lines[0], centre8(lines[0]), 84, cyan);
+        font.drawText8x16(lines[1], centre8(lines[1]), 104, cyan);
+        const promptX = centre8(prompt + '        ');
+        font.drawText8x16(prompt, promptX, 148, cyan);
+        if (cursorOn) {
+            ctx.fillStyle = cyan;
+            ctx.fillRect(promptX + prompt.length * 8, 150, 8, 14);
+        }
+    }
+
+    draw();
+    const reduceMotion = window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduceMotion) {
+        setInterval(function () {
+            cursorOn = !cursorOn;
+            draw();
+        }, 530);
+    }
+})();
+</script>
+</body>
+</html>
