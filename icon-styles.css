@@ -42,10 +42,10 @@ body {
     padding-top: 10px;
     position: relative;
 }
-/* Fullscreen button (top right, fixed to viewport so it stays clear of the
-   monitor bezel regardless of how wide the simulator container grows) */
+/* Fullscreen button (top right of the page; scrolls with it, like the control
+   panel. fitMachineToWindow() keeps the machine clear of it) */
 .fullscreen-button {
-    position: fixed;
+    position: absolute;
     top: 15px;
     right: 15px;
     z-index: 1000;
@@ -75,9 +75,9 @@ body {
     display: block;
     line-height: 1;
 }
-/* Power Switch (top right, below fullscreen button, fixed to viewport) */
+/* Power Switch (top right, below fullscreen button; scrolls with the page) */
 .power-switch {
-    position: fixed;
+    position: absolute;
     top: 80px;
     right: 15px;
     z-index: 1000;
@@ -118,11 +118,11 @@ body {
 .power-switch:not(.on) .power-label.off {
     color: #fff;
 }
-/* System Selector (top left, fixed to viewport so it -- and the keyboard
-   toggle / opacity slider nested inside it -- stay clear of the monitor
-   bezel regardless of container width) */
+/* System Selector / control panel (top left of the page). Absolute, not fixed,
+   so it scrolls away with the page instead of covering the keyboard when you
+   scroll down; fitMachineToWindow() keeps the machine clear of it. */
 .system-selector {
-    position: fixed;
+    position: absolute;
     top: 20px;
     left: 20px;
     z-index: 1000;

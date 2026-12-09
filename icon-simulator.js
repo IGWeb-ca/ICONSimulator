@@ -293,8 +293,12 @@ class ICONSimulator {
         
         window.addEventListener('mousemove', (e) => {
             if (!dragging) return;
-            this.keyboardOffsetX = dragStartOffsetX + (e.clientX - dragStartMouseX);
-            this.keyboardOffsetY = dragStartOffsetY + (e.clientY - dragStartMouseY);
+            // Offsets are in the machine's own (unscaled) pixels, and the
+            // machine is drawn at this.simScale, so divide the mouse movement
+            // by it to keep the keyboard under the pointer.
+            const s = this.simScale || 1;
+            this.keyboardOffsetX = dragStartOffsetX + (e.clientX - dragStartMouseX) / s;
+            this.keyboardOffsetY = dragStartOffsetY + (e.clientY - dragStartMouseY) / s;
             applyTransform();
         });
         
@@ -791,8 +795,9 @@ class ICONSimulator {
         const MIN_SCALE = 0.3;   // below this, let the panel overlap instead
         const s0 = this.simScale || 1;
 
-        // Positions in page coordinates as if scrolled to the top (the
-        // controls are fixed, so that is where they line up with the machine).
+        // Everything in page coordinates (viewport + scroll), since the
+        // controls are positioned on the page and scroll with it.
+        const sy = window.scrollY;
         const cRect = container.getBoundingClientRect();
         const cTop = cRect.top + window.scrollY;
         const centerX = cRect.left + cRect.width / 2;
@@ -812,11 +817,11 @@ class ICONSimulator {
         });
 
         const p = panel.getBoundingClientRect();
-        const bands = [{ top: p.top, bottom: p.bottom, room: centerX - (p.right + GAP) }];
+        const bands = [{ top: p.top + sy, bottom: p.bottom + sy, room: centerX - (p.right + GAP) }];
         rightControls.forEach(el => {
             if (!el) return;
             const r = el.getBoundingClientRect();
-            bands.push({ top: r.top, bottom: r.bottom, room: (r.left - GAP) - centerX });
+            bands.push({ top: r.top + sy, bottom: r.bottom + sy, room: (r.left - GAP) - centerX });
         });
 
         const fits = (s) => parts.every(part => bands.every(b => {
