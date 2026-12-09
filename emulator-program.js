@@ -1972,7 +1972,8 @@ class EmulatorProgram extends Program {
             Backslash: 92,
             BracketRight: 93,
             Quote: 39,
-            NumpadComma: 44
+            NumpadComma: 44,
+            IntlBackslash: 92
         };
 
         if (
@@ -2098,7 +2099,8 @@ class EmulatorProgram extends Program {
             Backslash: 92,
             BracketRight: 93,
             Quote: 39,
-            NumpadComma: 44
+            NumpadComma: 44,
+            IntlBackslash: 92
         };
 
         if (

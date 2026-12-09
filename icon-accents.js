@@ -53,9 +53,9 @@ const ICON_ACCENT_NAMES = {
 };
 
 // The six grey dead keys on the ICON 2 keyboard, by data-key. Each keycap carries
-// two glyphs (shifted on top, unshifted below). Simulated clicks have no shift
-// state yet, so only the unshifted accent is reachable; 'shifted' is recorded
-// for when that exists.
+// two glyphs (shifted on top, unshifted below). A click gives the unshifted
+// accent; with Shift held (on the real keyboard, or a latched on-screen Shift)
+// it gives the shifted one.
 const ICON_DEAD_KEYS = {
     DeadKey1: { unshifted: 'cedilla',    shifted: 'breve'    },   // \u02D8 / \u00B8
     DeadKey2: { unshifted: 'circumflex', shifted: 'macron'   },   // \u00AF / \u02C6

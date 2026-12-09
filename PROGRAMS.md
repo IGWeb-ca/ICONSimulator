@@ -101,8 +101,24 @@ static get menuLines() {
 
 Real keystrokes arrive as browser `KeyboardEvent`s. Clicks on the on-screen
 keyboards arrive as plain objects with the same `key` and `code` fields, plus
-`physicalKey` (the `data-key` of the key that was clicked). Keys with no PC
-equivalent use these names:
+`physicalKey` (the `data-key` of the key that was clicked), and
+`shiftKey` / `ctrlKey` / `altKey`. Their `key` is the shifted character when
+Shift is in effect (held on the real keyboard, or latched on screen).
+
+To identify *which physical key* was pressed (rather than which character it
+typed), use the key's `data-key` name:
+
+```javascript
+const id = event.physicalKey || this.simulator.dataKeyForCode(event.code);
+```
+
+This keeps the keypad and main-keyboard keys apart (`Numpad1` vs `1`), as well
+as left and right Shift (`ShiftLeft` / `ShiftRight`). Input Test works this way.
+To press a key from program code, as a click would, call
+`this.simulator.handleKeyPress(id)` / `handleKeyRelease(id)`, and
+`this.simulator.setKeyActive(id, true/false)` to light it on the keyboard.
+
+Keys with no PC equivalent use these names:
 
 | Key | `event.key` |
 |-----|-------------|

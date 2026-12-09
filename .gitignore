@@ -11,6 +11,11 @@
 # IBM VGA ROM font dump (optional; the simulator falls back to the ICON font)
 /fonts/*.bin
 
+# Local only: old packages, and FTP deployment credentials (never commit)
+/_archive/
+/.deploy/
+/CLAUDE.md
+
 # Editor / OS clutter
 *.bak*
 .DS_Store

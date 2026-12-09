@@ -33,12 +33,22 @@ class ICONSimulator {
         // functions; when unlit they send digits. Starts lit so the arrow
         // keys work out of the box, as they did before CUR LOCK existed.
         this.curLock = true;
+
+        // Modifiers for on-screen typing (see "Modifier keys" below).
+        this.physicalModifiers = { shiftKey: false, ctrlKey: false, altKey: false };
+        this.latchedModifiers = new Set();
         
         // Lock LEDs
         this.capsLed = document.getElementById('caps-led');
         this.scrollLed = document.getElementById('scroll-led');
         this.numLed = document.getElementById('num-led');
         this.curLockLed = document.getElementById('cemcorp-curlock-led');
+        // The same three lights on the ICON 2 photo keyboard
+        this.photoLeds = {
+            caps: document.getElementById('photo-caps-led'),
+            scroll: document.getElementById('photo-scroll-led'),
+            num: document.getElementById('photo-num-led')
+        };
         
         // Boot sequence
         this.bootStyle = 'iconix';
@@ -674,7 +684,7 @@ class ICONSimulator {
         [16.821, 70.103, 36.120, 5.979, 'Space'],
         [52.941, 70.103, 3.715, 5.979, null],  // blank keycap
         [56.656, 70.103, 6.605, 5.979, 'Rubout'],
-        [63.261, 70.103, 3.818, 5.979, '\\'],
+        [63.261, 70.103, 3.818, 5.979, 'IntlBackslash'],
         [72.859, 70.103, 7.946, 5.979, 'Numpad0'],  // INS / 0
         [80.805, 70.103, 3.818, 5.979, 'NumpadDecimal'],  // DEL / .
         ];
@@ -1090,13 +1100,37 @@ class ICONSimulator {
         body.style.clipPath = `path('${path}')`;
     }
     
+    // A clicked control (the power switch, a slider, the font menu...) keeps
+    // keyboard focus, so Enter or Space would "click" the power switch again
+    // and the arrow keys would move a slider. While the machine is on, the
+    // keyboard belongs to the ICON: the first key takes focus off the control.
+    // (The keyboard-position text boxes are left alone so they can be typed in.)
+    releaseControlFocus(e) {
+        const el = document.activeElement;
+        if (!this.isPoweredOn || !el || !el.matches) return;
+        if (el.matches('button, select, input[type="range"], input[type="checkbox"]')) {
+            e.preventDefault();
+            el.blur();
+        }
+    }
+
     clearScreen() {
         this.ctx.fillStyle = '#000000';
         this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     }
     
     setupKeyboard() {
+        // Whatever modifiers are held on the real keyboard when a simulated
+        // key is clicked apply to that click. Capture phase, so this runs
+        // before any key's own pointerdown handler.
+        window.addEventListener('pointerdown', (e) => {
+            this.physicalModifiers = {
+                shiftKey: !!e.shiftKey, ctrlKey: !!e.ctrlKey, altKey: !!e.altKey
+            };
+        }, true);
+
         window.addEventListener('keydown', (e) => {
+            this.releaseControlFocus(e);
             this.handleKeyDown(e);
             e = this.composeAccent(e);
             if (this.programManager && this.programManager.isRunning()) {
@@ -1121,6 +1155,10 @@ class ICONSimulator {
             this.handleKeyUp(e);
             if (this.programManager && this.programManager.isRunning()) {
                 this.programManager.handleRelease(e);
+            }
+            // A latched on-screen modifier is used up by the next key, real or simulated.
+            if (!['Shift', 'Control', 'Alt', 'Meta', 'AltGraph'].includes(e.key)) {
+                this.releaseLatchedModifiers();
             }
         });
         
@@ -1165,19 +1203,60 @@ class ICONSimulator {
 		});
     }
 	
-	highlightKey(key, code, pressed) {
+	// Physical key identity.
+	//
+	// Every on-screen key has a data-key name, and that name is the key's
+	// identity everywhere in the simulator: on-screen clicks carry it as
+	// event.physicalKey, and dataKeyForCode() gives it for a real keyboard
+	// event (from event.code, the physical key, so the keypad 1 and the main
+	// 1 stay distinct). Returns '' for real keys the active ICON keyboard lacks.
+	dataKeyForCode(code) {
+		if (!code) return '';
+		const cemcorp = this.bootStyle === 'text';
+
+		let m = /^Digit([0-9])$/.exec(code);
+		if (m) return m[1];
+		m = /^Key([A-Z])$/.exec(code);
+		if (m) return m[1].toLowerCase();
+
+		const common = {
+			Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+			Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/',
+			// The ICON keyboards have one Control key; modern F13/F14 stand in for Action.
+			ControlRight: 'ControlLeft', F13: 'ActionL', F14: 'ActionR',
+			MetaLeft: '', MetaRight: '', ContextMenu: ''
+		};
+		const icon2 = {
+			AltRight: 'AltLeft', Delete: 'Rubout', IntlBackslash: '',
+			Insert: '', Home: '', End: '', PageUp: '', PageDown: ''
+		};
+		const cem = {
+			// CUR LOCK keypad: the dual-legend keys carry the cursor functions.
+			ArrowLeft: 'Numpad1', ArrowDown: 'Numpad2', ArrowRight: 'Numpad3',
+			ArrowUp: 'Numpad5', Insert: 'Numpad0', Delete: 'NumpadDecimal',
+			Home: 'HomeClr', IntlBackslash: 'IntlBackslash',
+			AltLeft: '', AltRight: '', ScrollLock: '', PrintScreen: '',
+			End: '', PageUp: '', PageDown: ''
+		};
+		const specific = cemcorp ? cem : icon2;
+		if (code in specific) return specific[code];
+		if (code in common) return common[code];
+		return code;
+	}
+
+	// Light (or release) every on-screen key with this data-key name.
+	setKeyActive(dataKey, active) {
+		if (!dataKey) return;
 		document.querySelectorAll('[data-key]').forEach(el => {
-        const dataKey = el.getAttribute('data-key');
-        if (!dataKey) return;
-        const match =
-            dataKey === key ||
-            dataKey === code ||
-            dataKey.toLowerCase() === key.toLowerCase();
-        if (match) {
-            el.classList.toggle('active', pressed);
-        }
-    });
-}
+			if (el.getAttribute('data-key') === dataKey) {
+				el.classList.toggle('active', active);
+			}
+		});
+	}
+
+	highlightKey(code, pressed) {
+		this.setKeyActive(this.dataKeyForCode(code), pressed);
+	}
     
     handleKeyDown(e) {
 		if (e.key === 'CapsLock') {
@@ -1192,17 +1271,26 @@ class ICONSimulator {
 			this.numLock = !this.numLock;
 			this.updateLockLEDs();
 		}
-		this.highlightKey(e.key, e.code, true);
+		this.highlightKey(e.code, true);
 		if (e.key.startsWith('F') && e.key.length <= 3) {
 			e.preventDefault();
 		}
 	}
 	handleKeyUp(e) {
-		this.highlightKey(e.key, e.code, false);
+		this.highlightKey(e.code, false);
 	}
     
     handleKeyPress(keyValue) {
         if (!keyValue) return;
+        if (this.isModifierKey(keyValue)) {
+            if (this.latchedModifiers.has(keyValue)) {
+                // Clicking a latched modifier again cancels it; its release
+                // is sent when this click lets go (handleKeyRelease).
+                this.latchedModifiers.delete(keyValue);
+                return;
+            }
+            this.latchedModifiers.add(keyValue);
+        }
         let syntheticEvent = this.makeSyntheticKeyEvent(keyValue);
         // Lock keys toggle their state, then still reach the running program
         // (so emulated software and Input Test see them, as with a real keyboard).
@@ -1222,7 +1310,7 @@ class ICONSimulator {
             if (ICON_DEAD_KEYS[keyValue]) {
                 // Dead key: arm the pending accent. The event still flows on as key 'Dead' so
                 // programs (e.g. Input Test) can show it; login and menu ignore it.
-                this.accentComposer.pressDeadKey(keyValue);
+                this.accentComposer.pressDeadKey(keyValue, !!syntheticEvent.shiftKey);
             } else {
                 syntheticEvent = this.composeAccent(syntheticEvent);
             }
@@ -1253,6 +1341,18 @@ class ICONSimulator {
     
     handleKeyRelease(keyValue) {
 		if (!keyValue) return;
+		if (this.latchedModifiers.has(keyValue)) {
+			// A latched modifier stays down (and lit) until the next key.
+			this.setKeyActive(keyValue, true);
+			return;
+		}
+		this.dispatchKeyRelease(keyValue);
+		if (!this.isModifierKey(keyValue)) {
+			this.releaseLatchedModifiers();
+		}
+	}
+
+	dispatchKeyRelease(keyValue) {
 		const syntheticEvent = this.makeSyntheticKeyEvent(keyValue);
 		if (
 			this.programManager &&
@@ -1261,6 +1361,60 @@ class ICONSimulator {
 			this.programManager.handleRelease(syntheticEvent);
 		}
 	}
+
+    // ---- Modifier keys for on-screen typing ----
+    // Two ways to type shifted (or Ctrl / Alt) characters with the simulated
+    // keyboards:
+    //  * hold Shift / Ctrl / Alt on the real keyboard while clicking a key;
+    //  * click an on-screen Shift / Ctrl / Alt key: it latches (stays down and
+    //    lit) and applies to the next key, then releases. Clicking it again
+    //    cancels it. Programs receive a normal modifier press and release, so
+    //    emulated DOS and C64 software see the modifier held as well.
+    isModifierKey(keyValue) {
+        return keyValue === 'ShiftLeft' || keyValue === 'ShiftRight' ||
+               keyValue === 'ControlLeft' || keyValue === 'AltLeft';
+    }
+
+    currentModifiers() {
+        const latched = this.latchedModifiers;
+        const physical = this.physicalModifiers;
+        return {
+            shiftKey: physical.shiftKey || latched.has('ShiftLeft') || latched.has('ShiftRight'),
+            ctrlKey: physical.ctrlKey || latched.has('ControlLeft'),
+            altKey: physical.altKey || latched.has('AltLeft')
+        };
+    }
+
+    releaseLatchedModifiers() {
+        if (!this.latchedModifiers.size) return;
+        const keys = [...this.latchedModifiers];
+        this.latchedModifiers.clear();
+        keys.forEach(keyValue => {
+            this.setKeyActive(keyValue, false);
+            this.dispatchKeyRelease(keyValue);
+        });
+    }
+
+    // The character a key types, given Shift and Caps Lock, following the
+    // legends printed on the active keyboard's keycaps.
+    applyShift(dataKey, key, shift) {
+        const upper = shift !== this.capsLock;
+        if (/^[a-z]$/.test(dataKey)) return upper ? dataKey.toUpperCase() : dataKey;
+        if (dataKey === 'EAcute') return upper ? '\u00C9' : '\u00E9';
+        if (dataKey === 'CCedilla') return upper ? '\u00C7' : '\u00E7';
+        if (!shift) return key;
+        const common = {
+            '`': '~', '1': '!', '2': '@', '3': '#', '4': '$', '5': '%', '6': '^',
+            '7': '&', '8': '*', '9': '(', '0': ')', '-': '_', '=': '+',
+            '[': '{', ']': '}', ';': ':', "'": '"', ',': '<', '.': '>', '/': '?'
+        };
+        const icon2 = { '\\': '|' };
+        const cemcorp = { '\\': '\u00DF', IntlBackslash: '\u00A6', GuillemetsAngled: '\u00BB' };
+        const specific = this.bootStyle === 'text' ? cemcorp : icon2;
+        if (dataKey in specific) return specific[dataKey];
+        if (dataKey in common) return common[dataKey];
+        return key;
+    }
     
     // Build the event object an on-screen key click delivers. On the CEMCORP
     // keyboard, the dual-legend keypad keys send their cursor function while
@@ -1274,10 +1428,19 @@ class ICONSimulator {
             };
             if (cursorKeys[keyValue]) effective = cursorKeys[keyValue];
         }
+        const modifiers = this.currentModifiers();
+        let key = this.mapKeyValueToKey(effective);
+        if (effective === keyValue && key !== 'Dead') {
+            key = this.applyShift(keyValue, key, modifiers.shiftKey);
+        }
         return {
-            key: this.mapKeyValueToKey(effective),
+            key,
             code: this.mapKeyValueToCode(effective),
             physicalKey: keyValue,
+            shiftKey: modifiers.shiftKey,
+            ctrlKey: modifiers.ctrlKey,
+            altKey: modifiers.altKey,
+            metaKey: false,
             preventDefault: () => {},
             stopPropagation: () => {}
         };
@@ -1287,7 +1450,7 @@ class ICONSimulator {
         const keyMap = {
             // CEMCORP-specific keys
             'HomeClr': 'Home', 'EAcute': 'é', 'CCedilla': 'ç',
-            'GuillemetsAngled': '«', 'NumpadComma': ',',
+            'GuillemetsAngled': '«', 'NumpadComma': ',', 'IntlBackslash': '\\',
             'Space': ' ', 'Enter': 'Enter', 'NumpadEnter': 'Enter',
             'Backspace': 'Backspace', 'Tab': 'Tab', 'Escape': 'Escape',
             'ArrowUp': 'ArrowUp', 'ArrowDown': 'ArrowDown',
@@ -1311,6 +1474,7 @@ class ICONSimulator {
 	mapKeyValueToCode(keyValue) {
 		const codeMap = {
 			'HomeClr': 'Home',
+			'IntlBackslash': 'IntlBackslash',
 			'Space': 'Space',
 			'Enter': 'Enter',
 			'NumpadEnter': 'NumpadEnter',
@@ -1410,6 +1574,7 @@ class ICONSimulator {
             ctrlKey: false, altKey: false, metaKey: false,
             shiftKey: !!e.shiftKey,
             composedFrom: e.key,
+            physicalKey: e.physicalKey,
             preventDefault: () => { if (e.preventDefault) e.preventDefault(); },
             stopPropagation: () => { if (e.stopPropagation) e.stopPropagation(); }
         };
@@ -1429,6 +1594,10 @@ class ICONSimulator {
         this.scrollLed.classList.toggle('active', this.scrollLock);
         this.numLed.classList.toggle('active', this.numLock);
         if (this.curLockLed) this.curLockLed.classList.toggle('active', this.curLock);
+        const photo = this.photoLeds || {};
+        if (photo.caps) photo.caps.classList.toggle('active', this.capsLock);
+        if (photo.scroll) photo.scroll.classList.toggle('active', this.scrollLock);
+        if (photo.num) photo.num.classList.toggle('active', this.numLock);
     }
 
     setupActionKeys() {

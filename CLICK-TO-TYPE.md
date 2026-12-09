@@ -29,15 +29,35 @@ event then goes to the running program, the login screen, or the menu.
   passed on to the running program.
 - **Action keys** are the trackball buttons. They arrive in programs as
   `ActionL` / `ActionR` (F13 / F14 on a real keyboard).
+- **Shift, Ctrl and Alt.** Hold Shift, Ctrl or Alt on the real keyboard while
+  clicking a key, or click an on-screen Shift, Ctrl or Alt key: it latches
+  (stays lit) and applies to the next key clicked or typed, then releases.
+  Clicking it again cancels it. Shifted characters follow each keyboard's
+  keycap legends (on the CEMCORP, Shift gives ß on the \\ key, ¦ on the
+  bottom-row backslash key and » on the «» key). Caps Lock capitalises
+  letters, including É and Ç. Emulated programs receive the modifier press
+  and release too, so DOS and C64 software see it held.
 - **ICON 2 accent keys** (the six grey keys) and the **CEMCORP ^¨ key** are
   dead keys: the key lights up, and the next letter typed arrives accented
-  (see `icon-accents.js`). Clicked keys have no Shift state yet, so only the
-  lower accent on each keycap can be reached by clicking.
+  (see `icon-accents.js`). With Shift, a dead key gives the upper accent on
+  its keycap.
 - **CEMCORP CUR LOCK** is lit at power-on. While lit, keypad 1, 2, 3, 5, 0 and
   . send ←, ↓, →, ↑, Insert and Delete; while unlit they send digits.
 - **CEMCORP É, Ç, «»** type é, ç and «. **HOME CLR** sends Home.
 
+## Key identity
+
+Each key's `data-key` name is its identity throughout the simulator. A real
+keystroke is matched to an on-screen key by its physical position
+(`event.code`) through `dataKeyForCode()`, so the keypad 1 and the main 1,
+or the two Shift keys, are never confused. On the CEMCORP keyboard the two
+backslash keys are `\` (beside Enter) and `IntlBackslash` (bottom row).
+
+In Input Test, clicking a key drawn on the ICON screen presses that key too:
+it lights on the screen and on the simulated keyboard.
+
 ## Visual feedback
 
-Pressed keys get the `active` class. Real keystrokes also light the matching
-on-screen key (`highlightKey()`), and an armed dead key gets `dead-pending`.
+Pressed keys get the `active` class (`setKeyActive()`). Real keystrokes also
+light the matching on-screen key (`highlightKey()`), and an armed dead key gets
+`dead-pending`.

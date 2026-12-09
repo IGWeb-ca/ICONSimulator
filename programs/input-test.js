@@ -4,10 +4,12 @@
 // plus a mouse pointer controllable by the real mouse or the trackball.
 //
 // Layouts below are simplified, purpose-built grids for on-screen legibility
-// (not the pixel-precise photo-overlay hitbox data used elsewhere) -- each
-// key's "match" value is the same final character/name produced by the
-// simulator's existing mapKeyValueToKey(), so a press registers here exactly
-// the same way it would anywhere else in the app.
+// (not the pixel-precise photo-overlay hitbox data used elsewhere). Each
+// key's "match" value is the data-key name of the matching key on the
+// simulated keyboard: its physical identity. A press lights exactly the key
+// that was pressed (keypad 1 and main 1 are different keys), whether it came
+// from the real keyboard, the simulated keyboard, or a click on this screen.
+// Clicking a key here presses it, just like clicking the simulated keyboard.
 //
 // Cursor sprite: approximated from the era's typical angled-arrow pointer
 // style (solid dark fill, light outline) since exact pixel shape couldn't
@@ -46,15 +48,15 @@ const ICON2_KEY_LAYOUT = [
         {label:'Esc', match:'Escape'}, {label:'4', match:'Numpad4'}, {label:'5', match:'Numpad5'}, {label:'6', match:'Numpad6'},
     ],
     [
-        {label:'Shift', match:'Shift', units:1.8}, {label:'Z', match:'z'}, {label:'X', match:'x'},
+        {label:'Shift', match:'ShiftLeft', units:1.8}, {label:'Z', match:'z'}, {label:'X', match:'x'},
         {label:'C', match:'c'}, {label:'V', match:'v'}, {label:'B', match:'b'}, {label:'N', match:'n'},
         {label:'M', match:'m'}, {label:',', match:','}, {label:'.', match:'.'}, {label:'/', match:'/'},
-        {label:'Shift', match:'Shift', units:1.8}, {label:'▲', match:'ArrowUp'},
+        {label:'Shift', match:'ShiftRight', units:1.8}, {label:'▲', match:'ArrowUp'},
         {label:'1', match:'Numpad1'}, {label:'2', match:'Numpad2'}, {label:'3', match:'Numpad3'}, {label:'Enter', match:'NumpadEnter'},
     ],
     [
-        {label:'Pause', match:'Pause', units:1.3}, {label:'Alt', match:'Alt'},
-        {label:'Space', match:' ', units:5}, {label:'Caps', match:'CapsLock'},
+        {label:'Pause', match:'Pause', units:1.3}, {label:'Alt', match:'AltLeft'},
+        {label:'Space', match:'Space', units:5}, {label:'Caps', match:'CapsLock'},
         {label:'Rubout', match:'Rubout', units:1.5}, {label:'◄', match:'ArrowLeft'},
         {label:'▼', match:'ArrowDown'}, {label:'►', match:'ArrowRight'},
         {label:'0', match:'Numpad0', units:1.6}, {label:'.', match:'NumpadDecimal'},
@@ -63,17 +65,17 @@ const ICON2_KEY_LAYOUT = [
 
 const CEMCORP_KEY_LAYOUT = [
     [
-        {label:'Actn', match:'ActionL'}, {label:'', match:'Blank1'}, {label:'F1', match:'F1'}, {label:'F2', match:'F2'},
+        {label:'Actn', match:'ActionL'}, {label:'', match:''}, {label:'F1', match:'F1'}, {label:'F2', match:'F2'},
         {label:'F3', match:'F3'}, {label:'F4', match:'F4'}, {label:'F5', match:'F5'}, {label:'F6', match:'F6'},
         {label:'F7', match:'F7'}, {label:'F8', match:'F8'}, {label:'F9', match:'F9'}, {label:'F10', match:'F10'},
-        {label:'', match:'Blank2'}, {label:'Actn', match:'ActionR'},
+        {label:'', match:''}, {label:'Actn', match:'ActionR'},
     ],
     [
         {label:'Esc', match:'Escape'}, {label:'1', match:'1'}, {label:'2', match:'2'}, {label:'3', match:'3'},
         {label:'4', match:'4'}, {label:'5', match:'5'}, {label:'6', match:'6'}, {label:'7', match:'7'},
         {label:'8', match:'8'}, {label:'9', match:'9'}, {label:'0', match:'0'}, {label:'-', match:'-'},
         {label:'=', match:'='}, {label:'`', match:'`'}, {label:'Bksp', match:'Backspace', units:1.5},
-        {label:'Rst', match:'Reset'}, {label:'Home', match:'Home'}, {label:'+', match:'NumpadAdd'},
+        {label:'Rst', match:'Reset'}, {label:'Home', match:'HomeClr'}, {label:'+', match:'NumpadAdd'},
         {label:'\u00d7', match:'NumpadMultiply'}, {label:'\u00f7', match:'NumpadDivide'},
     ],
     [
@@ -93,17 +95,17 @@ const CEMCORP_KEY_LAYOUT = [
         {label:'6', match:'Numpad6'}, {label:',', match:'NumpadComma'},
     ],
     [
-        {label:'Shift', match:'Shift', units:1.7}, {label:'Z', match:'z'}, {label:'X', match:'x'},
+        {label:'Shift', match:'ShiftLeft', units:1.7}, {label:'Z', match:'z'}, {label:'X', match:'x'},
         {label:'C', match:'c'}, {label:'V', match:'v'}, {label:'B', match:'b'}, {label:'N', match:'n'},
         {label:'M', match:'m'}, {label:',', match:','}, {label:'.', match:'.'}, {label:'/', match:'/'},
-        {label:'Shift', match:'Shift', units:1.7}, {label:'\u00ab\u00bb', match:'GuillemetsAngled'},
+        {label:'Shift', match:'ShiftRight', units:1.7}, {label:'\u00ab\u00bb', match:'GuillemetsAngled'},
         {label:'Help', match:'Help'}, {label:'1', match:'Numpad1'}, {label:'2', match:'Numpad2'},
         {label:'3', match:'Numpad3'}, {label:'Enter', match:'NumpadEnter'},
     ],
     [
         {label:'Pause', match:'Pause', units:1.3}, {label:'Cap', match:'CapsLock'},
-        {label:'Space', match:' ', units:4.5}, {label:'', match:'Blank3'},
-        {label:'Rbot', match:'Rubout', units:1.3}, {label:'\\', match:'\\'},
+        {label:'Space', match:'Space', units:4.5}, {label:'', match:''},
+        {label:'Rbot', match:'Rubout', units:1.3}, {label:'\\', match:'IntlBackslash'},
         {label:'0', match:'Numpad0', units:1.5}, {label:'.', match:'NumpadDecimal'},
     ],
 ];
@@ -111,12 +113,12 @@ const CEMCORP_KEY_LAYOUT = [
 class InputTestProgram extends Program {
     constructor(simulator) {
         super(simulator);
-        this.pressed = new Set();
-        this.keyRects = []; // populated each draw() for hit-testing / lookup
+        this.pressed = new Set();       // data-key names of keys currently held
+        this.keyRects = [];             // populated each draw() for hit-testing
         this.animFrame = null;
         this.typed = '';                // last characters typed (shows composed accents)
-        this.composedKeys = new Map();  // key code -> composed char, so release can clear it
-        
+        this.clickedKeys = new Map();   // pointerId -> data-key pressed by clicking this screen
+
         // Pointer sprites (hand-drawn assets). White is the default; black
         // is loaded too so switching styles later is just a property change.
         this.pointerStyle = 'white';
@@ -125,11 +127,17 @@ class InputTestProgram extends Program {
         this.pointerImages.white.src = 'icon-pointer-white.png';
         this.pointerImages.black = new Image();
         this.pointerImages.black.src = 'icon-pointer-black.png';
+
+        this.boundPointerDown = (e) => this.onPointerDown(e);
+        this.boundPointerUp = (e) => this.onPointerUp(e);
     }
 
     start() {
         super.start();
         this.layout = (this.simulator.bootStyle === 'iconix') ? ICON2_KEY_LAYOUT : CEMCORP_KEY_LAYOUT;
+        this.canvas.addEventListener('pointerdown', this.boundPointerDown);
+        window.addEventListener('pointerup', this.boundPointerUp);
+        window.addEventListener('pointercancel', this.boundPointerUp);
         this.draw();
         this.loop();
     }
@@ -139,6 +147,15 @@ class InputTestProgram extends Program {
             cancelAnimationFrame(this.animFrame);
             this.animFrame = null;
         }
+        this.canvas.removeEventListener('pointerdown', this.boundPointerDown);
+        window.removeEventListener('pointerup', this.boundPointerUp);
+        window.removeEventListener('pointercancel', this.boundPointerUp);
+        // Release anything still held down by a click on this screen.
+        for (const dataKey of this.clickedKeys.values()) {
+            this.simulator.setKeyActive(dataKey, false);
+            this.simulator.handleKeyRelease(dataKey);
+        }
+        this.clickedKeys.clear();
     }
 
     loop() {
@@ -146,20 +163,19 @@ class InputTestProgram extends Program {
         this.animFrame = requestAnimationFrame(() => this.loop());
     }
 
+    // The physical key an event came from, as a data-key name.
+    physicalKeyOf(event) {
+        if (event.physicalKey) return event.physicalKey;          // on-screen click
+        return this.simulator.dataKeyForCode(event.code);         // real keyboard
+    }
+
     handleInput(event) {
         if (this.exitRequested(event)) {
 			this.simulator.programManager.stop();
 			return;
 		}
-        this.pressed.add(this.normalize(event.key));
-        if (event.code) this.pressed.add(this.normalize(event.code));
-        // On-screen clicks also name the physical key (e.g. CEMCORP keypad 1 sending ArrowLeft).
-        if (event.physicalKey) this.pressed.add(event.physicalKey);
-        // A composed accent (e.g. acute + e = é) also lights the physical key it came from.
-        if (event.composedFrom) {
-            this.pressed.add(event.composedFrom);
-            if (event.code) this.composedKeys.set(event.code, event.key);
-        }
+        const id = this.physicalKeyOf(event);
+        if (id) this.pressed.add(id);
         // Typed-text readout.
         if (event.key === 'Backspace') {
             this.typed = this.typed.slice(0, -1);
@@ -170,14 +186,34 @@ class InputTestProgram extends Program {
     }
 
     handleRelease(event) {
-        this.pressed.delete(this.normalize(event.key));
-        if (event.code) this.pressed.delete(this.normalize(event.code));
-        if (event.physicalKey) this.pressed.delete(event.physicalKey);
-        const composed = event.code && this.composedKeys.get(event.code);
-        if (composed) {
-            this.pressed.delete(composed);
-            this.composedKeys.delete(event.code);
-        }
+        const id = this.physicalKeyOf(event);
+        if (id) this.pressed.delete(id);
+    }
+
+    // Clicking a key drawn on this screen presses that key: it lights here
+    // and on the simulated keyboard, and the keystroke goes through the
+    // simulator exactly as a click on the simulated keyboard would.
+    onPointerDown(e) {
+        if (this.clickedKeys.has(e.pointerId)) return;
+        const rect = this.canvas.getBoundingClientRect();
+        const x = (e.clientX - rect.left) * (this.canvas.width / rect.width);
+        const y = (e.clientY - rect.top) * (this.canvas.height / rect.height);
+        const hit = this.keyRects.find(r =>
+            x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+        if (!hit || !hit.key.match) return;
+        e.preventDefault();
+        const dataKey = hit.key.match;
+        this.clickedKeys.set(e.pointerId, dataKey);
+        this.simulator.setKeyActive(dataKey, true);
+        this.simulator.handleKeyPress(dataKey);
+    }
+
+    onPointerUp(e) {
+        const dataKey = this.clickedKeys.get(e.pointerId);
+        if (!dataKey) return;
+        this.clickedKeys.delete(e.pointerId);
+        this.simulator.setKeyActive(dataKey, false);
+        this.simulator.handleKeyRelease(dataKey);
     }
 
     // Name of the accent armed by an on-screen dead key, or '' if none pending.
@@ -187,13 +223,6 @@ class InputTestProgram extends Program {
         if (typeof ICON_ACCENT_NAMES === 'undefined') return c.pending;
         const hit = Object.entries(ICON_ACCENT_NAMES).find(([, v]) => v.letter === c.pending);
         return hit ? hit[0] : c.pending;
-    }
-
-    normalize(key) {
-        // Shift/ShiftLeft/ShiftRight etc. all collapse to 'Shift' for matching,
-        // matching how the layouts above only list one generic 'Shift' match value.
-        if (key === 'ShiftLeft' || key === 'ShiftRight') return 'Shift';
-        return key;
     }
 
     draw() {
@@ -230,7 +259,7 @@ class InputTestProgram extends Program {
 
             row.forEach(key => {
                 const w = (key.units || 1) / totalUnits * rowWidth;
-                const isPressed = this.pressed.has(key.match);
+                const isPressed = !!key.match && this.pressed.has(key.match);
                 const boxColor = isPressed ? fg : bg;
                 const textColor = isPressed ? bg : fg;
 
