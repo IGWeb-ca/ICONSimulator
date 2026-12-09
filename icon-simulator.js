@@ -30,9 +30,8 @@ class ICONSimulator {
         this.numLock = false;
         // CEMCORP CUR LOCK. When lit, the dual-legend keypad keys
         // (1/2/3/5/0/. carrying arrows, INS and DEL) send their cursor
-        // functions; when unlit they send digits. Starts lit so the arrow
-        // keys work out of the box, as they did before CUR LOCK existed.
-        this.curLock = true;
+        // functions; when unlit they send digits. Off at power-on (Rob).
+        this.curLock = false;
 
         // Modifiers for on-screen typing (see "Modifier keys" below).
         this.physicalModifiers = { shiftKey: false, ctrlKey: false, altKey: false };
@@ -42,7 +41,13 @@ class ICONSimulator {
         this.capsLed = document.getElementById('caps-led');
         this.scrollLed = document.getElementById('scroll-led');
         this.numLed = document.getElementById('num-led');
-        this.curLockLed = document.getElementById('cemcorp-curlock-led');
+        // CEMCORP: LEDs on the CUR LOCK and CAP LOCK keycaps, drawn and photo
+        this.cemcorpLeds = {
+            cur: [document.getElementById('cemcorp-curlock-led'),
+                  document.getElementById('cemcorp-photo-curlock-led')],
+            caps: [document.getElementById('cemcorp-caplock-led'),
+                   document.getElementById('cemcorp-photo-caplock-led')]
+        };
         // The same three lights on the ICON 2 photo keyboard
         this.photoLeds = {
             caps: document.getElementById('photo-caps-led'),
@@ -856,6 +861,7 @@ class ICONSimulator {
                 powerSwitch.classList.add('on');
                 container.classList.add('powered-on');
                 console.log('Power ON');
+                this.resetLocks();
                 setTimeout(() => this.startBoot(), 500);
             } else {
 				powerSwitch.classList.remove('on');
@@ -874,6 +880,7 @@ class ICONSimulator {
 					this.cursorInterval = null;
 				}
 				this.clearScreen();
+				this.updateLockLEDs();   // lock lights go dark while off
 				this.hasBooted = false;
 				this.loginState = 'username';
 				this.usernameInput = '';
@@ -1335,7 +1342,8 @@ class ICONSimulator {
 			ArrowLeft: 'Numpad1', ArrowDown: 'Numpad2', ArrowRight: 'Numpad3',
 			ArrowUp: 'Numpad5', Insert: 'Numpad0', Delete: 'NumpadDecimal',
 			Home: 'HomeClr', IntlBackslash: 'IntlBackslash',
-			AltLeft: '', AltRight: '', ScrollLock: '', PrintScreen: '',
+			AltLeft: '', AltRight: '', ScrollLock: 'NumLock', PrintScreen: '',  // Scroll Lock = CUR LOCK
+			NumLock: '',  // no Num Lock on the CEMCORP keyboard
 			End: '', PageUp: '', PageDown: ''
 		};
 		const specific = cemcorp ? cem : icon2;
@@ -1364,10 +1372,14 @@ class ICONSimulator {
 			this.updateLockLEDs();
 		}
 		if (e.key === 'ScrollLock') {
-			this.scrollLock = !this.scrollLock;
+			// On the CEMCORP keyboard a real Scroll Lock key is CUR LOCK.
+			if (this.bootStyle === 'text') this.curLock = !this.curLock;
+			else this.scrollLock = !this.scrollLock;
 			this.updateLockLEDs();
 		}
-		if (e.key === 'NumLock') {
+		// The CEMCORP keyboard has no Num Lock (its keypad uses CUR LOCK, which
+		// a real Scroll Lock key toggles), so a real Num Lock does nothing there.
+		if (e.key === 'NumLock' && this.bootStyle !== 'text') {
 			this.numLock = !this.numLock;
 			this.updateLockLEDs();
 		}
@@ -1690,14 +1702,28 @@ class ICONSimulator {
     }
 
     updateLockLEDs() {
-        this.capsLed.classList.toggle('active', this.capsLock);
-        this.scrollLed.classList.toggle('active', this.scrollLock);
-        this.numLed.classList.toggle('active', this.numLock);
-        if (this.curLockLed) this.curLockLed.classList.toggle('active', this.curLock);
+        // All lock lights are dark while the machine is off.
+        const on = !!this.isPoweredOn;
+        const caps = on && this.capsLock, scroll = on && this.scrollLock,
+              num = on && this.numLock, cur = on && this.curLock;
+        this.capsLed.classList.toggle('active', caps);
+        this.scrollLed.classList.toggle('active', scroll);
+        this.numLed.classList.toggle('active', num);
+        this.cemcorpLeds.cur.forEach(led => led && led.classList.toggle('active', cur));
+        this.cemcorpLeds.caps.forEach(led => led && led.classList.toggle('active', caps));
         const photo = this.photoLeds || {};
-        if (photo.caps) photo.caps.classList.toggle('active', this.capsLock);
-        if (photo.scroll) photo.scroll.classList.toggle('active', this.scrollLock);
-        if (photo.num) photo.num.classList.toggle('active', this.numLock);
+        if (photo.caps) photo.caps.classList.toggle('active', caps);
+        if (photo.scroll) photo.scroll.classList.toggle('active', scroll);
+        if (photo.num) photo.num.classList.toggle('active', num);
+    }
+
+    // Lock state at power-on: everything off, CUR LOCK included.
+    resetLocks() {
+        this.capsLock = false;
+        this.scrollLock = false;
+        this.numLock = false;
+        this.curLock = false;
+        this.updateLockLEDs();
     }
 
     setupActionKeys() {
