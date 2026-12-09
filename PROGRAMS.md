@@ -129,9 +129,11 @@ Keys with no PC equivalent use these names:
 | CEMCORP ^¨ | `Dead` |
 | CEMCORP HOME CLR | `Home` |
 
-On the CEMCORP keyboard, CUR LOCK (lit by default) makes the dual-legend
+On the CEMCORP keyboard, CUR LOCK (off at power-on) makes the dual-legend
 keypad keys send `ArrowLeft` / `ArrowDown` / `ArrowRight` / `ArrowUp` /
-`Insert` / `Delete` instead of `1` / `2` / `3` / `5` / `0` / `.`.
+`Insert` / `Delete` instead of `1` / `2` / `3` / `5` / `0` / `.`. It is
+toggled by the on-screen CUR LOCK key or a real Scroll Lock key; the CEMCORP
+keyboard has no Num Lock, so a real Num Lock key does nothing there.
 
 ## Emulated program template
 

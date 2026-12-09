@@ -41,8 +41,11 @@ event then goes to the running program, the login screen, or the menu.
   dead keys: the key lights up, and the next letter typed arrives accented
   (see `icon-accents.js`). With Shift, a dead key gives the upper accent on
   its keycap.
-- **CEMCORP CUR LOCK** is lit at power-on. While lit, keypad 1, 2, 3, 5, 0 and
-  . send ←, ↓, →, ↑, Insert and Delete; while unlit they send digits.
+- **CEMCORP CUR LOCK** is off at power-on. While lit, keypad 1, 2, 3, 5, 0 and
+  . send ←, ↓, →, ↑, Insert and Delete; while unlit they send digits. Click
+  the on-screen CUR LOCK key or press a real Scroll Lock to toggle it (the
+  CEMCORP keyboard has no Num Lock, so a real Num Lock does nothing). All lock
+  lights are dark while the machine is off.
 - **CEMCORP É, Ç, «»** type é, ç and «. **HOME CLR** sends Home.
 
 ## Key identity
