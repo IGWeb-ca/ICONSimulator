@@ -8,45 +8,47 @@
 	<link rel="stylesheet" href="icon-emulator.css">
 </head>
 <body>
-    <div class="simulator-container">
-        <!-- Fullscreen button (top right, above power switch) -->
-        <button id="fullscreen-btn" class="fullscreen-button" title="Toggle Fullscreen (F11)">
-            <span class="fullscreen-icon">⛶</span>
-        </button>
+    <!-- Controls live outside .simulator-container: the container is scaled with a CSS
+         transform to fit the window, and a transformed ancestor would become the
+         containing block for these position:fixed controls, pulling them onto the bezel. -->
+    <!-- Fullscreen button (top right, above power switch) -->
+    <button id="fullscreen-btn" class="fullscreen-button" title="Toggle Fullscreen (F11)">
+        <span class="fullscreen-icon">⛶</span>
+    </button>
+    
+    <!-- Power Switch (top right, below fullscreen) -->
+    <button id="power-switch" class="power-switch" title="Power On/Off">
+        <span class="power-label on">1</span>
+        <span class="power-label off">0</span>
+    </button>
+    
+    <!-- System Selector Buttons (top left) -->
+    <div class="system-selector">
+        <div class="selector-button" id="icon2-button">
+            <div class="led" id="icon2-led"></div>
+            <div class="dymo-label">ICON 2</div>
+        </div>
+        <div class="selector-button" id="burroughs-button">
+            <div class="led" id="burroughs-led"></div>
+            <div class="dymo-label">CEMCORP</div>
+        </div>
         
-        <!-- Power Switch (top right, below fullscreen) -->
-        <button id="power-switch" class="power-switch" title="Power On/Off">
-            <span class="power-label on">1</span>
-            <span class="power-label off">0</span>
-        </button>
+        <!-- Keyboard Style Toggle -->
+        <div class="keyboard-toggle">
+            <label class="toggle-label">
+                <input type="checkbox" id="photo-keyboard-toggle" autocomplete="off">
+                <span class="toggle-text">Photo Keyboard</span>
+            </label>
+        </div>
         
-        <!-- System Selector Buttons (top left) -->
-        <div class="system-selector">
-            <div class="selector-button" id="icon2-button">
-                <div class="led" id="icon2-led"></div>
-                <div class="dymo-label">ICON 2</div>
-            </div>
-            <div class="selector-button" id="burroughs-button">
-                <div class="led" id="burroughs-led"></div>
-                <div class="dymo-label">CEMCORP</div>
-            </div>
-            
-            <!-- Keyboard Style Toggle -->
-            <div class="keyboard-toggle">
-                <label class="toggle-label">
-                    <input type="checkbox" id="photo-keyboard-toggle" autocomplete="off">
-                    <span class="toggle-text">Photo Keyboard</span>
-                </label>
-            </div>
-            
-            <!-- Screen Opacity Control -->
-            <div class="opacity-control">
-                <label class="opacity-label" for="screen-opacity-input">
-                    <span class="toggle-text">Screen Opacity</span>
-                    <span class="opacity-value" id="screen-opacity-value">50%</span>
-                </label>
-                <input type="range" id="screen-opacity-input" min="10" max="100" value="50" step="1" autocomplete="off">
-            </div>
+        <!-- Screen Opacity Control -->
+        <div class="opacity-control">
+            <label class="opacity-label" for="screen-opacity-input">
+                <span class="toggle-text">Screen Opacity</span>
+                <span class="opacity-value" id="screen-opacity-value">50%</span>
+            </label>
+            <input type="range" id="screen-opacity-input" min="10" max="100" value="50" step="1" autocomplete="off">
+        </div>
 			
 			<!-- Emulator Volume Control -->
 			<div class="opacity-control">
@@ -68,32 +70,33 @@
 					<option value="ibm-vga">IBM VGA</option>
 				</select>
 			</div>
-            
-            <!-- Keyboard Position & Scale Controls -->
-            <div class="keyboard-position-control">
-                <div class="kb-control-row">
-                    <div class="kb-position-header">
-                        <span class="toggle-text kb-position-title" id="keyboard-position-title" tabindex="0"
-                              title="Click, then use arrow keys to move the keyboard">Keyboard Position</span>
-                        <span class="kb-position-inputs">
-                            <input type="text" id="kb-offset-x-input" class="kb-coord-input" value="0"
-                                   inputmode="numeric" autocomplete="off">
-                            <span class="kb-coord-comma">,</span>
-                            <input type="text" id="kb-offset-y-input" class="kb-coord-input" value="0"
-                                   inputmode="numeric" autocomplete="off">
-                        </span>
-                    </div>
-                    <span class="kb-position-hint">Click title + arrows, or type exact values</span>
-                </div>
-                <label class="opacity-label" for="keyboard-scale-input">
-                    <span class="toggle-text">Keyboard Scale</span>
-                    <span class="opacity-value" id="keyboard-scale-value">100%</span>
-                </label>
-                <input type="range" id="keyboard-scale-input" min="40" max="150" value="100" step="1" autocomplete="off">
-                <button type="button" id="keyboard-reset-button" class="kb-reset-button">Reset Position &amp; Size</button>
-            </div>
-        </div>
         
+        <!-- Keyboard Position & Scale Controls -->
+        <div class="keyboard-position-control">
+            <div class="kb-control-row">
+                <div class="kb-position-header">
+                    <span class="toggle-text kb-position-title" id="keyboard-position-title" tabindex="0"
+                          title="Click, then use arrow keys to move the keyboard">Keyboard Position</span>
+                    <span class="kb-position-inputs">
+                        <input type="text" id="kb-offset-x-input" class="kb-coord-input" value="0"
+                               inputmode="numeric" autocomplete="off">
+                        <span class="kb-coord-comma">,</span>
+                        <input type="text" id="kb-offset-y-input" class="kb-coord-input" value="0"
+                               inputmode="numeric" autocomplete="off">
+                    </span>
+                </div>
+                <span class="kb-position-hint">Click title + arrows, or type exact values</span>
+            </div>
+            <label class="opacity-label" for="keyboard-scale-input">
+                <span class="toggle-text">Keyboard Scale</span>
+                <span class="opacity-value" id="keyboard-scale-value">100%</span>
+            </label>
+            <input type="range" id="keyboard-scale-input" min="40" max="150" value="100" step="1" autocomplete="off">
+            <button type="button" id="keyboard-reset-button" class="kb-reset-button">Reset Position &amp; Size</button>
+        </div>
+    </div>
+
+    <div class="simulator-container">
         <!-- Monitor container - holds both monitors and canvas -->
         <div class="monitor-container">
             <!-- Monitor Unit - ICON 2 -->

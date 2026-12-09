@@ -133,6 +133,7 @@ class ICONSimulator {
         this.setupPhotoKeyboard();
         this.setupCemcorpPhotoKeyboard();
         this.updateLockLEDs();
+        this.setupFitMachine();
 
         // Hide default cursor over canvas
         this.canvas.style.cursor = 'none';
@@ -711,8 +712,10 @@ class ICONSimulator {
     }
     
     toggleFullscreen() {
-        const container = document.querySelector('.simulator-container');
-        
+        // The whole page goes fullscreen, not just .simulator-container, so the
+        // control panel, fullscreen button and power switch stay available.
+        const container = document.documentElement;
+
         if (!document.fullscreenElement && 
             !document.webkitFullscreenElement && 
             !document.mozFullScreenElement) {
@@ -743,6 +746,98 @@ class ICONSimulator {
                                 document.webkitFullscreenElement || 
                                 document.mozFullScreenElement);
         console.log(isFullscreen ? 'Entered fullscreen mode' : 'Exited fullscreen mode');
+        this.scheduleFitMachine();
+    }
+
+    // ==================== FIT MACHINE TO WINDOW ====================
+    // Scales .simulator-container so the monitor (and the keyboard, where it
+    // reaches up beside them) clears the fixed control panel on the left and
+    // the fullscreen/power controls on the right. Replaces the old stepped
+    // @media scale rules, which also scaled at widths where nothing overlapped.
+    setupFitMachine() {
+        const container = document.querySelector('.simulator-container');
+        this.simScale = 1;
+        window.addEventListener('resize', () => this.scheduleFitMachine());
+        window.addEventListener('load', () => this.scheduleFitMachine());
+        // Model switch / photo keyboard toggle change classes on the container;
+        // images loading or keyboards switching change its layout size.
+        new MutationObserver(() => this.scheduleFitMachine())
+            .observe(container, { attributes: true, attributeFilter: ['class'] });
+        if (window.ResizeObserver) {
+            new ResizeObserver(() => this.scheduleFitMachine()).observe(container);
+        }
+        this.fitMachineToWindow();
+    }
+
+    scheduleFitMachine() {
+        if (this.fitMachinePending) return;
+        this.fitMachinePending = true;
+        // setTimeout rather than requestAnimationFrame: rAF doesn't run in a
+        // hidden tab, which would leave a stale scale until it is shown.
+        setTimeout(() => {
+            this.fitMachinePending = false;
+            this.fitMachineToWindow();
+        }, 0);
+    }
+
+    fitMachineToWindow() {
+        const container = document.querySelector('.simulator-container');
+        const panel = document.querySelector('.system-selector');
+        const rightControls = [document.getElementById('fullscreen-btn'),
+                               document.getElementById('power-switch')];
+        if (!container || !panel) return;
+
+        const GAP = 15;          // clearance between machine and controls
+        const MIN_SCALE = 0.3;   // below this, let the panel overlap instead
+        const s0 = this.simScale || 1;
+
+        // Positions in page coordinates as if scrolled to the top (the
+        // controls are fixed, so that is where they line up with the machine).
+        const cRect = container.getBoundingClientRect();
+        const cTop = cRect.top + window.scrollY;
+        const centerX = cRect.left + cRect.width / 2;
+
+        // Machine parts, in unscaled units relative to the container's
+        // top-centre (the transform origin).
+        const parts = [];
+        container.querySelectorAll('.monitor-unit, .keyboard-unit').forEach(el => {
+            if (el.offsetParent === null) return;           // hidden variant
+            const r = el.getBoundingClientRect();
+            if (!r.width || !r.height) return;
+            parts.push({
+                half: Math.max(centerX - r.left, r.right - centerX) / s0,
+                top: (r.top + window.scrollY - cTop) / s0,
+                bottom: (r.bottom + window.scrollY - cTop) / s0
+            });
+        });
+
+        const p = panel.getBoundingClientRect();
+        const bands = [{ top: p.top, bottom: p.bottom, room: centerX - (p.right + GAP) }];
+        rightControls.forEach(el => {
+            if (!el) return;
+            const r = el.getBoundingClientRect();
+            bands.push({ top: r.top, bottom: r.bottom, room: (r.left - GAP) - centerX });
+        });
+
+        const fits = (s) => parts.every(part => bands.every(b => {
+            const top = cTop + part.top * s, bottom = cTop + part.bottom * s;
+            const besideBand = top < b.bottom && bottom > b.top;
+            return !besideBand || part.half * s <= b.room;
+        }));
+
+        let scale = 1;
+        while (scale > MIN_SCALE && !fits(scale)) scale = Math.round((scale - 0.01) * 100) / 100;
+        scale = Math.max(scale, MIN_SCALE);
+
+        this.simScale = scale;
+        container.style.setProperty('--sim-scale', scale);
+        // A transform doesn't change layout size; pull the margins in so the
+        // page scrolls to the scaled size, not the unscaled one.
+        const w = container.offsetWidth, h = container.offsetHeight;
+        const sideMargin = scale < 1 ? `${-w * (1 - scale) / 2}px` : '';
+        container.style.marginLeft = sideMargin;
+        container.style.marginRight = sideMargin;
+        container.style.marginBottom = scale < 1 ? `${-h * (1 - scale)}px` : '';
     }
     
     setupPowerSwitch() {

@@ -451,42 +451,17 @@ body {
     display: block;
 }
 
-/* Fullscreen mode styles */
-.simulator-container:fullscreen,
-.simulator-container:-webkit-full-screen,
-.simulator-container:-moz-full-screen,
-.simulator-container:-ms-fullscreen {
-    width: 100vw;
-    height: 100vh;
-    max-width: none;
+/* Fullscreen mode: the whole page goes fullscreen (so the controls come
+   with it), and fitMachineToWindow() rescales the machine for the screen.
+   Separate rules, because one unknown selector would void a combined rule. */
+html:fullscreen {
+    overflow-y: auto;
+}
+html:fullscreen body {
     background: linear-gradient(135deg, #1a1a1a 0%, #2a2a2a 100%);
-    justify-content: center;
-    padding: 20px;
-    gap: 20px;
 }
-/* Scale up monitor in fullscreen */
-.simulator-container:fullscreen .monitor-container,
-.simulator-container:-webkit-full-screen .monitor-container,
-.simulator-container:-moz-full-screen .monitor-container,
-.simulator-container:-ms-fullscreen .monitor-container {
-    width: auto;
-    max-width: 90vw;
-    max-height: 60vh;
-}
-.simulator-container:fullscreen .monitor-unit,
-.simulator-container:-webkit-full-screen .monitor-unit,
-.simulator-container:-moz-full-screen .monitor-unit,
-.simulator-container:-ms-fullscreen .monitor-unit {
-    width: auto;
-    max-width: 90vw;
-    max-height: 60vh;
-}
-/* Scale up keyboard in fullscreen */
-.simulator-container:fullscreen .keyboard-unit,
-.simulator-container:-webkit-full-screen .keyboard-unit,
-.simulator-container:-moz-full-screen .keyboard-unit,
-.simulator-container:-ms-fullscreen .keyboard-unit {
-    transform: scale(1.2);
+html:-webkit-full-screen body {
+    background: linear-gradient(135deg, #1a1a1a 0%, #2a2a2a 100%);
 }
 /* ==================== HARDWARE SWITCHING ==================== */
 /* Hide CEMCORP hardware by default, show ICON 2 */
@@ -855,17 +830,13 @@ body {
     transform: rotate(-20deg);
 }
 /* ==================== RESPONSIVE DESIGN ==================== */
-@media (max-width: 1800px) {
-    .simulator-container { transform: scale(0.95);  transform-origin: top center; }
-}
-@media (max-width: 1600px) {
-    .simulator-container { transform: scale(0.85); transform-origin: top center; }
-}
-@media (max-width: 1400px) {
-    .simulator-container { transform: scale(0.7);  transform-origin: top center; }
-}
-@media (max-width: 1100px) {
-    .simulator-container { transform: scale(0.55); transform-origin: top center; }
+/* The machine is scaled to fit between the control panel (left) and the
+   fullscreen/power controls (right). The scale is computed in JS
+   (fitMachineToWindow in icon-simulator.js) and set as --sim-scale, with
+   negative margins so the page doesn't keep the unscaled size for scrolling. */
+.simulator-container {
+    transform: scale(var(--sim-scale, 1));
+    transform-origin: top center;
 }
 /* ==================== ANIMATIONS ==================== */
 @keyframes power-on {
