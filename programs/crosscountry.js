@@ -30,6 +30,8 @@ class CrossCountryProgram extends EmulatorProgram {
 				]
 			},
 
+            // Keep what the visitor saves, in their own browser.
+            keepFiles: true,
             jsdos: {
                 version: "8"
             }

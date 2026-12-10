@@ -4,7 +4,7 @@ Every entry on the simulator's menu is a JavaScript class registered under a
 menu number. There are two kinds:
 
 - **Native programs** extend `Program` and draw directly on the simulated
-  640×480 ICON screen (Input Test, fgED, Build-A-Bird).
+  640×480 ICON screen (Input Test, fgED).
 - **Emulated programs** extend `EmulatorProgram` and run period software in
   js-dos (DOS) or VICE.js (Commodore 64) inside the ICON screen.
 
@@ -22,7 +22,10 @@ menu number. There are two kinds:
 | 8 | Math Blaster! | DOS | `programs/math-blaster.js` | Period educational software |
 | 9 | Math Maze | DOS | `programs/math-maze.js` | 1983 DesignWare PC-booter disk image. Not the ICON's Math Maze, a different game, which survives |
 | 10 | fgED | Re-Creation | `programs/fged.js` | Reconstruction of an ICON program from surviving screenshots |
-| 16 | Build-A-Bird | Placeholder | `programs/build-a-bird.js` | Placeholder prototype; not yet a reconstruction |
+
+Build-A-Bird (`programs/build-a-bird.js`, number 16) is hidden in case the original
+resurfaces. It is only a placeholder, not a reconstruction. To bring it back, add
+its `<script>` tag to `icon-simulator.html`.
 
 Evidence about surviving ICON software comes from the
 [icon-emu](https://github.com/danifunker/icon-emu) project's notes (read December
@@ -188,6 +191,13 @@ class MyDosProgram extends EmulatorProgram {
 - When the last `autoexec` line finishes, the simulator returns to the ICON menu
   (not with a raw `dosboxConf`). It sees a marker that `buildDosboxConfig()`
   prints; js-dos itself doesn't report that DOS has finished.
+- `keepFiles: true` keeps the files a DOS program creates or changes in the
+  visitor's own browser (IndexedDB), and puts them back next time. They are saved
+  on leaving the program and every 15 seconds. Nothing is sent to the server, and
+  clearing the browser's data for the site removes them. Crosscountry Canada and
+  PC Logo use it.
+- `loadingNote: [...]` adds lines to the loading screen, such as a warning about a
+  long wait (see `programs/mecc-expeditions.js`).
 - For an unusual setup, give `dosboxConf` as a complete raw `dosbox.conf`
   string instead of `dosbox` (see `programs/math-maze.js`, which boots a disk image).
 - For a Commodore 64 program, set `emulator: { type: "vice" }`, put the `.d64`
@@ -199,7 +209,9 @@ Ctrl+C leaves any emulated program; Esc also leaves VICE programs.
 
 The DOS emulator is fetched in the background after login
 (`EmulatorProgram.preload()`) and kept for the rest of the visit. While an
-emulator is still downloading, the ICON screen shows how much has arrived.
+emulator is still downloading, the ICON screen shows how much has arrived. The
+loading screen, which also says that Ctrl+C returns to the menu, stays up for at
+least 1.5 seconds (6 for C64 programs, which start up behind it).
 
 ### Where emulator files are loaded from
 

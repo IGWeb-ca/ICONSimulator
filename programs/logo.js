@@ -22,6 +22,8 @@ class LogoProgram extends EmulatorProgram {
                     "LOGO.EXE"
                 ]
             },
+            // Keep what the visitor saves, in their own browser.
+            keepFiles: true,
             jsdos: { version: "5" }
         };
     }

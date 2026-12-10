@@ -2,6 +2,45 @@
 // doesn't report that DOS has finished, so EmulatorProgram watches for this.
 const DOS_FINISHED = "~ICON-DOS-FINISHED~";
 
+// Files that DOS programs have saved, kept in the visitor's own browser
+// (IndexedDB). There is one entry per program: a Map from path to contents of
+// the files that are new or differ from the ones on the server.
+const SavedFiles = {
+    // Saves still being written. A relaunch waits for them.
+    pending: new Map(),
+
+    async run(mode, action) {
+        const db = await new Promise((resolve, reject) => {
+            const request = indexedDB.open("icon-simulator", 1);
+            request.onupgradeneeded = () =>
+                request.result.createObjectStore("saved-files");
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+
+        try {
+            return await new Promise((resolve, reject) => {
+                const transaction = db.transaction("saved-files", mode);
+                const request = action(transaction.objectStore("saved-files"));
+                transaction.oncomplete = () => resolve(request.result);
+                transaction.onerror = () => reject(transaction.error);
+                transaction.onabort = () => reject(transaction.error);
+            });
+        } finally {
+            db.close();
+        }
+    },
+
+    async load(key) {
+        await this.pending.get(key);
+        return this.run("readonly", (store) => store.get(key));
+    },
+
+    store(key, files) {
+        return this.run("readwrite", (store) => store.put(files, key));
+    }
+};
+
 class EmulatorProgram extends Program {
     constructor(simulator) {
         super(simulator);
@@ -34,6 +73,11 @@ class EmulatorProgram extends Program {
         this.stopped = false;
 
         this.pressedKeyCodes = new Set();
+
+        // For programs with keepFiles: the files as they are on the server,
+        // and the timer that saves regularly.
+        this.originalFiles = new Map();
+        this.saveTimer = null;
 
         // Web Audio state
         this.audioContext = null;
@@ -153,6 +197,7 @@ class EmulatorProgram extends Program {
         this.starting = true;
         this.stopping = false;
 
+        const startTime = performance.now();
         const title = this.getEmulatorTitle();
 
         // Keep the normal ICON canvas available for the initial status/error
@@ -211,6 +256,13 @@ class EmulatorProgram extends Program {
                 `Launching ${title}...`
             );
 
+            // Leave the loading screen up long enough to read.
+            await this.waitUntil(startTime + 1500);
+
+            if (this.stopped) {
+                return;
+            }
+
             this.ci =
                 await emulators.dosboxWorker(initFs);
 
@@ -230,6 +282,18 @@ class EmulatorProgram extends Program {
 			this.syncInitialEmulatorFrame();
 
 			this.initAudio();
+
+			// DOS starts with its Caps Lock off.
+			if (this.simulator.capsLock) {
+				this.ci.sendKeyEvent(EmulatorProgram.DOS_KEYS.CapsLock, true);
+				this.ci.sendKeyEvent(EmulatorProgram.DOS_KEYS.CapsLock, false);
+			}
+
+			if (config.keepFiles) {
+				// In case the page is closed without leaving the program.
+				this.saveTimer =
+					setInterval(() => this.saveFiles(this.ci), 15000);
+			}
 
 			this.starting = false;
 
@@ -294,8 +358,10 @@ class EmulatorProgram extends Program {
          */
         this.destroyViewport();
 
+        clearInterval(this.saveTimer);
+
         if (ci) {
-            this.exitEmulator(ci).catch((error) => {
+            this.saveFiles(ci).then(() => this.exitEmulator(ci)).catch((error) => {
                 console.warn(
                     "[ICON Emulator] Error while stopping emulator:",
                     error
@@ -306,6 +372,75 @@ class EmulatorProgram extends Program {
         this.exitViceRuntime();
 
         this.stopping = false;
+    }
+
+    waitUntil(time) {
+        return new Promise((resolve) => {
+            setTimeout(resolve, time - performance.now());
+        });
+    }
+
+    /*
+     * Keep the files a program has saved, if its configuration asks for it
+     * (keepFiles). Never throws: a program still has to close if its files
+     * can't be kept.
+     */
+    async saveFiles(ci) {
+        const { keepFiles, baseUrl } = this.getEmulatorConfig();
+
+        if (!keepFiles || !ci) {
+            return;
+        }
+
+        const previous = SavedFiles.pending.get(baseUrl);
+
+        const save = (async () => {
+            await previous;
+
+            try {
+                // js-dos never answers if it has crashed, so don't wait forever.
+                const files = await Promise.race([
+                    this.readChangedFiles(ci),
+                    this.waitUntil(performance.now() + 5000)
+                ]);
+
+                if (files) {
+                    await SavedFiles.store(baseUrl, files);
+                }
+            } catch (error) {
+                console.warn("[ICON Emulator] Files not kept:", error);
+            }
+        })();
+
+        SavedFiles.pending.set(baseUrl, save);
+        await save;
+    }
+
+    // The files on the DOS C: drive that are new or differ from the server's.
+    // A server file that was deleted isn't recorded, so it comes back.
+    async readChangedFiles(ci) {
+        const paths = [];
+        const list = (node, path) => {
+            for (const child of node.nodes || []) {
+                if (child.name === ".jsdos") continue;
+                if (child.nodes) list(child, `${path}${child.name}/`);
+                else paths.push(path + child.name);
+            }
+        };
+        list(await ci.fsTree(), "");
+
+        const files = new Map();
+        for (const path of paths) {
+            const contents = await ci.fsReadFile(path);
+            const original = this.originalFiles.get(path);
+            if (
+                original?.length !== contents.length ||
+                original.some((byte, i) => byte !== contents[i])
+            ) {
+                files.set(path, contents);
+            }
+        }
+        return files;
     }
 
     async exitEmulator(ci) {
@@ -468,6 +603,25 @@ class EmulatorProgram extends Program {
             }
         };
         await Promise.all(Array.from({ length: 6 }, fetchFiles));
+
+        if (config.keepFiles && !this.stopped) {
+            for (const { path, contents } of initFs) {
+                // A copy: js-dos may take the original away to its worker.
+                this.originalFiles.set(path, contents.slice());
+            }
+
+            // The visitor's own files from last time replace the server's.
+            try {
+                const saved = await SavedFiles.load(config.baseUrl) || [];
+                for (const [path, contents] of saved) {
+                    const entry = initFs.find((file) => file.path === path);
+                    if (entry) entry.contents = contents;
+                    else initFs.push({ path, contents });
+                }
+            } catch (error) {
+                console.warn("[ICON Emulator] No saved files:", error);
+            }
+        }
 
         initFs.push({
             dosboxConf:
@@ -870,12 +1024,21 @@ class EmulatorProgram extends Program {
 			height
 		);
 
-		this.emulatorFont.drawText8x16(
+		const lines = [
 			message,
-			16,
-			16,
-			"#FFFFFF"
-		);
+			"",
+			...(this.getEmulatorConfig().loadingNote || []),
+			"Press Ctrl+C at any time to return to the menu."
+		];
+
+		lines.forEach((line, i) => {
+			this.emulatorFont.drawText8x16(
+				line,
+				16,
+				16 + i * 20,
+				"#FFFFFF"
+			);
+		});
 	}
 
     setScreenOpacity(opacity) {
@@ -920,6 +1083,7 @@ class EmulatorProgram extends Program {
 	}
 	
 	async startViceBackend(config) {
+        const startTime = performance.now();
         const title = this.getEmulatorTitle();
         const vice = config.vice || {};
 
@@ -963,6 +1127,14 @@ class EmulatorProgram extends Program {
             diskName,
             diskData
         );
+
+        // The C64 is already starting behind the loading screen. Leave that up
+        // long enough to read.
+        await this.waitUntil(startTime + 6000);
+
+        if (this.emulatorCanvas) {
+            this.emulatorCanvas.style.display = "none";
+        }
     }
 
     buildViceArguments(config, diskName) {
@@ -1087,8 +1259,9 @@ class EmulatorProgram extends Program {
             pointerEvents: "none"
         });
 
-        this.container.appendChild(frame);
-        this.emulatorCanvas.style.display = "none";
+        // Underneath the loading screen: see startViceBackend().
+        this.container.prepend(frame);
+        this.emulatorCanvas.style.position = "relative";
         this.viceFrame = frame;
 
         const doc = frame.contentDocument;

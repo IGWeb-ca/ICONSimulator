@@ -21,7 +21,7 @@ software/                    period software, one folder per program
 ```
 
 Without `js-dos/`, `vice/` or `software/`, the native programs (Input Test,
-fgED, Build-A-Bird) still work and the emulated ones show
+fgED) still work and the emulated ones show
 an error message instead of starting. Without the font file, the "IBM VGA"
 display font option is disabled.
 

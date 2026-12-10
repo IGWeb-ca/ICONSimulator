@@ -3,6 +3,11 @@ class MeccExpeditionsProgram extends EmulatorProgram {
         return {
             title: "MECC Expeditions",
             baseUrl: "software/mecc-expeditions/",
+            loadingNote: [
+                "This program takes about two minutes to reach its menu.",
+                "The screen stays blank or still for most of that time.",
+                ""
+            ],
             emulator: {
                 type: "vice"
             },
