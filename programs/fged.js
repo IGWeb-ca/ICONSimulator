@@ -112,9 +112,6 @@ class FgedProgram extends Program {
         /*
          * Bound event-handler references for cleanup.
          */
-        this.actionKeys = [];
-        this.boundActionDown = null;
-        this.boundActionUp = null;
         this.boundCanvasDown = null;
         this.boundCanvasUp = null;
         this.boundCanvasLeave = null;
@@ -184,28 +181,15 @@ class FgedProgram extends Program {
         }
     }
     /*
-     * Bind the rendered ICON ACTION keys.
+     * The on-screen ACTION keys (either keyboard, rendered or photo)
+     * arrive through handleInput()/handleRelease() as 'ActionL' and
+     * 'ActionR', so they need no listeners here.
      *
      * Direct mouse drawing on the CRT is also supported as a
      * simulator convenience. It behaves like positioning the
      * pointer and holding ACTION.
      */
     bindPointerControls() {
-        this.boundActionDown = (event) => {
-            event.preventDefault?.();
-            this.actionDown();
-        };
-        this.boundActionUp = () => {
-            this.actionUp();
-        };
-        // The on-screen ACTION keys (either keyboard, rendered or photo)
-        // arrive through handleInput()/handleRelease() as 'ActionL' and
-        // 'ActionR', so no direct DOM listeners are needed for them.
-        this.actionKeys = [];
-        window.addEventListener(
-            'mouseup',
-            this.boundActionUp
-        );
         this.boundCanvasDown = (event) => {
             if (event.button !== 0) {
                 return;
@@ -235,20 +219,6 @@ class FgedProgram extends Program {
         );
     }
     unbindPointerControls() {
-        if (this.boundActionDown) {
-            this.actionKeys.forEach(key => {
-                key.removeEventListener(
-                    'mousedown',
-                    this.boundActionDown
-                );
-            });
-        }
-        if (this.boundActionUp) {
-            window.removeEventListener(
-                'mouseup',
-                this.boundActionUp
-            );
-        }
         if (this.boundCanvasDown) {
             this.canvas.removeEventListener(
                 'mousedown',

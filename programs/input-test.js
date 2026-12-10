@@ -174,6 +174,9 @@ class InputTestProgram extends Program {
 			this.simulator.programManager.stop();
 			return;
 		}
+        // Keep Tab, Space, "/" and the like from also driving the browser,
+        // but leave its Ctrl shortcuts alone.
+        if (!event.ctrlKey && !event.metaKey) event.preventDefault?.();
         const id = this.physicalKeyOf(event);
         if (id) this.pressed.add(id);
         // Typed-text readout.
@@ -272,8 +275,9 @@ class InputTestProgram extends Program {
                 this.ctx.strokeRect(x + 1, y + 1, w - 2, rowHeight - 2);
 
                 if (key.label) {
-                    const textX = x + Math.max(2, (w - key.label.length * 8) / 2);
-                    const textY = y + (rowHeight - 16) / 2;
+                    // Whole pixels keep the bitmap font sharp.
+                    const textX = Math.round(x + Math.max(2, (w - key.label.length * 8) / 2));
+                    const textY = Math.round(y + (rowHeight - 16) / 2);
                     this.drawText(key.label, textX, textY, textColor, 8);
                 }
 

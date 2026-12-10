@@ -1,4 +1,4 @@
-// Menu state// ICON 2 Simulator - Accurate Recreation
+// ICON 2 Simulator - Accurate Recreation
 // Based on real Unisys ICON 2 hardware photos
 
 // CEMCORP keypad keys that carry a cursor legend, and what they send while
@@ -20,7 +20,6 @@ class ICONSimulator {
         this.font = new BitmapFont(this.ctx);
 		this.initializeFonts();
         
-        this.trackball = document.getElementById('trackball');
         this.keys = document.querySelectorAll('.key');
         this.cemcorpKeys = document.querySelectorAll('.cemcorp-key');
         
@@ -48,27 +47,22 @@ class ICONSimulator {
         this.physicalModifiers = { shiftKey: false, ctrlKey: false, altKey: false };
         this.latchedModifiers = new Set();
         
-        // Lock LEDs
-        this.capsLed = document.getElementById('caps-led');
-        this.scrollLed = document.getElementById('scroll-led');
-        this.numLed = document.getElementById('num-led');
-        // CEMCORP: LEDs on the CUR LOCK and CAP LOCK keycaps, drawn and photo
-        this.cemcorpLeds = {
-            cur: [document.getElementById('cemcorp-curlock-led'),
-                  document.getElementById('cemcorp-photo-curlock-led')],
-            caps: [document.getElementById('cemcorp-caplock-led'),
-                   document.getElementById('cemcorp-photo-caplock-led')]
+        // Lock lights, by lock: the drawn and photo ICON 2 keyboards, then the
+        // keycap LEDs on the drawn and photo CEMCORP keyboards.
+        const leds = (...ids) => ids.map(id => document.getElementById(id));
+        this.lockLeds = {
+            caps: leds('caps-led', 'photo-caps-led', 'cemcorp-caplock-led', 'cemcorp-photo-caplock-led'),
+            scroll: leds('scroll-led', 'photo-scroll-led'),
+            num: leds('num-led', 'photo-num-led'),
+            cur: leds('cemcorp-curlock-led', 'cemcorp-photo-curlock-led')
         };
-        // The same three lights on the ICON 2 photo keyboard
-        this.photoLeds = {
-            caps: document.getElementById('photo-caps-led'),
-            scroll: document.getElementById('photo-scroll-led'),
-            num: document.getElementById('photo-num-led')
-        };
+        // Real keys currently held down, by event.code (see releaseHeldKeys).
+        this.heldKeys = new Map();
         
-        // Boot sequence
+        // Boot sequence. bootId changes whenever the power is switched, so a
+        // boot that is still waiting on a delay can tell it has been abandoned.
         this.bootStyle = 'iconix';
-        this.hasBooted = false;
+        this.bootId = 0;
         this.cursorInterval = null;
         
         // Login state
@@ -88,8 +82,10 @@ class ICONSimulator {
             this.accentComposer.onChange = (letter, tag) => this.updateDeadKeyIndicator(tag);
         }
         
-        // Trackball state
+        // Trackball state, shared by the two keyboards' trackballs: "ball" is
+        // the one last dragged.
         this.trackballState = {
+            ball: null,
             isDragging: false,
             startX: 0,
             startY: 0,
@@ -106,29 +102,6 @@ class ICONSimulator {
     }
     
     init() {
-        console.log('═'.repeat(70));
-        console.log('UNISYS ICON 2 SIMULATOR - ACCURATE HARDWARE RECREATION');
-        console.log('Based on Real Hardware Photos');
-        console.log('═'.repeat(70));
-        console.log('');
-        console.log('Key Features:');
-        console.log('  • Extra-wide F1-F12 function keys');
-        console.log('  • Action keys in top corners (for trackball clicks)');
-        console.log('  • Grey diacritic cluster with French accents');
-        console.log('  • Unique bottom row: Pause/Break, Alt, Space, Alt, Caps Lock, Rubout');
-        console.log('  • Control key where Caps Lock normally is');
-        console.log('  • BLACK trackball in semicircular housing (top right)');
-        console.log('  • Lock indicators below grey cluster');
-        console.log('  • Asymmetric monitor controls (large vent left, controls right)');
-        console.log('');
-        console.log('Controls:');
-        console.log('  • Fullscreen button (top right) - Toggle fullscreen mode');
-        console.log('  • Power switch (below fullscreen) - Turn system on/off');
-        console.log('  • System selector buttons (top left) - Choose ICON 2 or Burroughs system');
-        console.log('  • F11 - Toggle fullscreen');
-        console.log('  • ESC - Exit fullscreen');
-        console.log('');
-        
         // Initialize black screen
         this.clearScreen();
         
@@ -340,6 +313,7 @@ class ICONSimulator {
             
             if (moved) {
                 e.preventDefault(); // don't scroll the page
+                e.stopPropagation(); // nor send the arrow to the ICON
                 applyTransform();
             }
         });
@@ -391,6 +365,11 @@ class ICONSimulator {
     }
     
     setupPhotoKeyboard() {
+        // The photos (loading="lazy" in the page) wait until everything else has
+        // loaded, then come in quietly, ready for when the box is ticked.
+        window.addEventListener('load', () => {
+            document.querySelectorAll('img[loading="lazy"]').forEach(img => { img.loading = 'eager'; });
+        });
         const overlayContainer = document.getElementById('photo-keyboard-overlays');
         if (!overlayContainer) return;
         const count = this.createPhotoKeyOverlays(
@@ -446,7 +425,7 @@ class ICONSimulator {
         // Key positions as percentages of image dimensions
         // Format: [left%, top%, width%, height%, data-key]
         //
-        // These values were measured directly from icon-keyboard.png (1512x756px)
+        // These values were measured directly from icon-keyboard.webp (1512x756px)
         // by detecting actual pixel-level gaps between keys (dark bands that run
         // the full height of each row, distinguishing true key gaps from printed
         // glyph ink). Row boundaries and key edges were extracted per-row, so
@@ -586,7 +565,7 @@ class ICONSimulator {
     }
     getCemcorpPhotoKeyboardLayout() {
         // Key positions as percentages of image dimensions, measured directly from
-        // icon-cemcorp-keyboard.png (1938x970px) using the same pixel-level gap
+        // icon-cemcorp-keyboard.webp (1938x970px) using the same pixel-level gap
         // detection method used for the ICON 2 photo keyboard.
         //
         // Confidence notes:
@@ -712,7 +691,6 @@ class ICONSimulator {
         return layout;
     }
     setupFullscreen() {
-        const container = document.querySelector('.simulator-container');
         const btn = document.getElementById('fullscreen-btn');
         
         btn.addEventListener('click', () => {
@@ -815,20 +793,33 @@ class ICONSimulator {
         // controls are positioned on the page and scroll with it.
         const sy = window.scrollY;
         const cRect = container.getBoundingClientRect();
-        const cTop = cRect.top + window.scrollY;
+        const cTop = cRect.top + sy;
         const centerX = cRect.left + cRect.width / 2;
 
         // Machine parts, in unscaled units relative to the container's
-        // top-centre (the transform origin).
+        // top-centre (the transform origin). A keyboard the user has moved or
+        // resized is measured where it normally sits, so moving it doesn't
+        // change the size of the machine.
+        const wrapper = document.getElementById('keyboard-drag-wrapper');
+        const wRect = wrapper.getBoundingClientRect();
+        const moved = new DOMMatrix(getComputedStyle(wrapper).transform);
+        const anchorX = wRect.left + wRect.width / 2, anchorY = wRect.top;
+        const homeX = (x) => anchorX - moved.e * s0 + (x - anchorX) / moved.a;
+        const homeY = (y) => anchorY - moved.f * s0 + (y - anchorY) / moved.a;
         const parts = [];
         container.querySelectorAll('.monitor-unit, .keyboard-unit').forEach(el => {
             if (el.offsetParent === null) return;           // hidden variant
             const r = el.getBoundingClientRect();
             if (!r.width || !r.height) return;
+            let { left, right, top, bottom } = r;
+            if (wrapper.contains(el)) {
+                left = homeX(left); right = homeX(right);
+                top = homeY(top); bottom = homeY(bottom);
+            }
             parts.push({
-                half: Math.max(centerX - r.left, r.right - centerX) / s0,
-                top: (r.top + window.scrollY - cTop) / s0,
-                bottom: (r.bottom + window.scrollY - cTop) / s0
+                half: Math.max(centerX - left, right - centerX) / s0,
+                top: (top + sy - cTop) / s0,
+                bottom: (bottom + sy - cTop) / s0
             });
         });
 
@@ -868,39 +859,30 @@ class ICONSimulator {
         powerSwitch.addEventListener('click', () => {
             this.isPoweredOn = !this.isPoweredOn;
             
+            const boot = ++this.bootId;   // also abandons any boot in progress
             if (this.isPoweredOn) {
                 powerSwitch.classList.add('on');
                 container.classList.add('powered-on');
                 console.log('Power ON');
                 this.resetLocks();
-                setTimeout(() => this.startBoot(), 500);
+                setTimeout(() => this.startBoot(boot), 500);
             } else {
-				powerSwitch.classList.remove('on');
-				container.classList.remove('powered-on');
-				console.log('Power OFF');
-				if (this.accentComposer) this.accentComposer.cancel();
-				if (
-					this.programManager &&
-					this.programManager.isRunning()
-				) {
-					this.programManager.stop({ showScreen: false });
-				}
-				this.clearCursor();
-				if (this.cursorInterval) {
-					clearInterval(this.cursorInterval);
-					this.cursorInterval = null;
-				}
-				this.clearScreen();
-				this.updateLockLEDs();   // lock lights go dark while off
-				this.hasBooted = false;
-				this.loginState = 'username';
-				this.usernameInput = '';
-				this.passwordInput = '';
-				this.loginActive = false;
-				if (this.programManager) {
-					this.programManager.resetMenu();
-				}
-			}
+                powerSwitch.classList.remove('on');
+                container.classList.remove('powered-on');
+                console.log('Power OFF');
+                if (this.accentComposer) this.accentComposer.cancel();
+                if (this.programManager.isRunning()) {
+                    this.programManager.stop({ showScreen: false });
+                }
+                this.programManager.resetMenu();
+                this.stopCursorBlink();
+                this.clearScreen();
+                this.updateLockLEDs();   // lock lights go dark while off
+                this.loginState = 'username';
+                this.usernameInput = '';
+                this.passwordInput = '';
+                this.loginActive = false;
+            }
         });
     }
     
@@ -944,21 +926,16 @@ class ICONSimulator {
         });
     }
     
-    async startBoot() {
-        this.hasBooted = false;
-        await this.showDiagnostics();
+    async startBoot(boot) {
+        const abandoned = () => boot !== this.bootId;
+        if (abandoned()) return;
+        this.showDiagnostics();
         await this.delay(2000);
-        if (!this.isPoweredOn) return;
+        if (abandoned()) return;
         this.clearScreen();
-        await this.showBootCodeWithCursor();
-        if (!this.isPoweredOn) return;
-        this.clearScreen();
-        if (this.bootStyle === 'iconix') {
-            this.showIconixLogin();
-        } else {
-            this.showTextLogin();
-        }
-        this.hasBooted = true;
+        await this.showBootCodeWithCursor(abandoned);
+        if (abandoned()) return;
+        this.redrawLogin();
     }
     
     showDiagnostics() {
@@ -982,69 +959,69 @@ class ICONSimulator {
         this.font.drawText8x16('Diagnostics report complete, loading boot file', boxLeft + 20, bodyY, color);
     }
     
-    async showBootCodeWithCursor() {
+    async showBootCodeWithCursor(abandoned) {
         const color = this.bootStyle === 'iconix' ? '#FFFFFF' : '#00FFFF';
-        const startX = 10;
-        const startY = 10;
-        let cursorX = startX;
-        let cursorY = startY;
-        this.ctx.fillStyle = color;
-        this.ctx.fillRect(cursorX, cursorY, 8, 16);
+        const x = 10;
+        const y = 10;
+        const block = (fill, blockY) => {
+            this.ctx.fillStyle = fill;
+            this.ctx.fillRect(x, blockY, 8, 16);
+        };
+        block(color, y);
         let activityVisible = true;
-        let activityInterval = setInterval(() => {
-            if (!this.isPoweredOn) { clearInterval(activityInterval); return; }
-            const indicatorX = this.canvas.width - 20;
-            const indicatorY = 10;
+        const activityInterval = setInterval(() => {
+            if (abandoned()) { clearInterval(activityInterval); return; }
             this.ctx.fillStyle = activityVisible ? color : '#000000';
-            this.ctx.fillRect(indicatorX, indicatorY, 6, 6);
+            this.ctx.fillRect(this.canvas.width - 20, 10, 6, 6);
             activityVisible = !activityVisible;
         }, 200);
         await this.delay(2000);
-        if (!this.isPoweredOn) { clearInterval(activityInterval); return; }
-        this.ctx.fillStyle = '#000000';
-        this.ctx.fillRect(cursorX, cursorY, 8, 16);
-        const bootCode = '0307';
-        this.font.drawText8x16(bootCode, cursorX, cursorY, color);
-        cursorX += bootCode.length * 8;
+        if (abandoned()) return;
+        block('#000000', y);
+        this.font.drawText8x16('0307', x, y, color);
         await this.delay(200);
-        if (!this.isPoweredOn) { clearInterval(activityInterval); return; }
-        cursorX = startX;
-        cursorY += 16;
-        this.ctx.fillStyle = color;
-        this.ctx.fillRect(cursorX, cursorY, 8, 16);
+        if (abandoned()) return;
+        block(color, y + 16);
         await this.delay(2000);
         clearInterval(activityInterval);
     }
     
-    showIconixLogin() {
-        if (!this.loginActive) {
-            this.loginState = 'username';
-            this.usernameInput = '';
-            this.passwordInput = '';
-            this.loginActive = true;
-        }
-        this.clearScreen();
-        this.drawIconixLogo();
+    // Start a fresh login unless one is already being typed.
+    beginLogin() {
+        if (this.loginActive) return;
+        this.loginState = 'username';
+        this.usernameInput = '';
+        this.passwordInput = '';
+        this.loginActive = true;
+    }
+    
+    // Today's date and time, in the parts the two login screens show.
+    loginClock() {
         const now = new Date();
         const months = ['January', 'February', 'March', 'April', 'May', 'June',
                        'July', 'August', 'September', 'October', 'November', 'December'];
-        const month = months[now.getMonth()];
-        const day = now.getDate();
-        const year = now.getFullYear();
-        let hours = now.getHours();
-        const minutes = now.getMinutes().toString().padStart(2, '0');
-        const seconds = now.getSeconds().toString().padStart(2, '0');
-        const ampm = hours >= 12 ? 'pm' : 'am';
-        hours = hours % 12 || 12;
-        const dateStr = `${month} ${day}, ${year}`;
-        const timeStr = `${hours}:${minutes}:${seconds} ${ampm}`;
+        const two = (n) => n.toString().padStart(2, '0');
+        const hours = now.getHours();
+        return {
+            monthDay: `${months[now.getMonth()]} ${now.getDate()}`,
+            year: now.getFullYear(),
+            time: `${hours % 12 || 12}:${two(now.getMinutes())}:${two(now.getSeconds())} ${hours >= 12 ? 'pm' : 'am'}`
+        };
+    }
+    
+    showIconixLogin() {
+        this.beginLogin();
+        this.clearScreen();
+        this.drawIconixLogo();
+        const { monthDay, year, time } = this.loginClock();
+        const dateStr = `${monthDay}, ${year}`;
         const y = 310;
         this.font.drawText8x16('UNISYS ICON', 8, y, '#FFFFFF');
         this.font.drawText8x16('Cluster:  1', 104, y, '#FFFFFF');
         this.font.drawText8x16('Node: 254', 264, y, '#FFFFFF');
         this.font.drawText8x16('System Release: 5.00', 392, y, '#FFFFFF');
         this.font.drawText8x16(dateStr, 104, y + 20, '#FFFFFF');
-        this.font.drawText8x16(timeStr, 264, y + 20, '#FFFFFF');
+        this.font.drawText8x16(time, 264, y + 20, '#FFFFFF');
         const promptY = y + 50;
         this.font.drawText16x16('Login', 64, promptY, '#FFFFFF');
         const loginBoxX = 232;
@@ -1094,49 +1071,26 @@ class ICONSimulator {
     }
     
     showTextLogin() {
-        if (!this.loginActive) {
-            this.loginState = 'username';
-            this.usernameInput = '';
-            this.passwordInput = '';
-            this.loginActive = true;
-        }
+        this.beginLogin();
         this.clearScreen();
-        if (!this.cemcorpLogo) {
-            this.cemcorpLogo = new Image();
-            this.cemcorpLogo.src = 'unisys-logo-cemcorp.png';
-        }
-        if (this.cemcorpLogo.complete) {
-            const logoWidth = 500;
-            const logoHeight = (this.cemcorpLogo.height / this.cemcorpLogo.width) * logoWidth;
-            const logoX = 62;
-            const logoY = 0;
-            this.ctx.drawImage(this.cemcorpLogo, logoX, logoY, logoWidth, logoHeight);
-            this.drawTextLoginContent(logoY + logoHeight + 5);
-        } else {
-            this.cemcorpLogo.onload = () => {
-                const logoWidth = 500;
-                const logoHeight = (this.cemcorpLogo.height / this.cemcorpLogo.width) * logoWidth;
-                const logoX = 62;
-                const logoY = 0;
-                this.ctx.drawImage(this.cemcorpLogo, logoX, logoY, logoWidth, logoHeight);
-                this.drawTextLoginContent(logoY + logoHeight + 5);
+        const logo = this.cemcorpLogo;
+        if (!logo.complete) {
+            // Draw the screen once the logo arrives, if it is still wanted.
+            logo.onload = () => {
+                if (this.loginActive && this.bootStyle === 'text') this.showTextLogin();
             };
+            return;
         }
+        const logoWidth = 500;
+        const logoHeight = (logo.height / logo.width) * logoWidth;
+        this.ctx.drawImage(logo, 62, 0, logoWidth, logoHeight);
+        // Whole pixels keep the bitmap font sharp.
+        this.drawTextLoginContent(Math.round(logoHeight + 5));
     }
     
     drawTextLoginContent(startY) {
-        const now = new Date();
-        const months = ['January', 'February', 'March', 'April', 'May', 'June',
-                       'July', 'August', 'September', 'October', 'November', 'December'];
-        const month = months[now.getMonth()];
-        const day = now.getDate();
-        const year = now.getFullYear();
-        let hours = now.getHours();
-        const minutes = now.getMinutes().toString().padStart(2, '0');
-        const seconds = now.getSeconds().toString().padStart(2, '0');
-        const ampm = hours >= 12 ? 'pm' : 'am';
-        hours = hours % 12 || 12;
-        const dateStr = `${month} ${day} ${year} ${hours}:${minutes}:${seconds} ${ampm}`;
+        const { monthDay, year, time } = this.loginClock();
+        const dateStr = `${monthDay} ${year} ${time}`;
         const lineHeight = 19;
         let y = startY;
         const indent = 50;
@@ -1164,14 +1118,9 @@ class ICONSimulator {
     }
     
     startCursorBlink(x, y, color = '#FFFFFF') {
-        if (this.cursorInterval) {
-            clearInterval(this.cursorInterval);
-            this.cursorInterval = null;
-        }
+        this.stopCursorBlink();
         this.cursorX = x;
         this.cursorY = y;
-        this.cursorWidth = 8;
-        this.cursorHeight = 16;
         let visible = true;
         this.cursorInterval = setInterval(() => {
             this.ctx.fillStyle = visible ? color : '#000000';
@@ -1180,11 +1129,9 @@ class ICONSimulator {
         }, 500);
     }
     
-    clearCursor() {
-        if (this.cursorX !== undefined && this.cursorY !== undefined) {
-            this.ctx.fillStyle = '#000000';
-            this.ctx.fillRect(this.cursorX, this.cursorY, this.cursorWidth || 8, this.cursorHeight || 16);
-        }
+    stopCursorBlink() {
+        clearInterval(this.cursorInterval);
+        this.cursorInterval = null;
     }
     
     delay(ms) {
@@ -1248,32 +1195,19 @@ class ICONSimulator {
         }, true);
 
         window.addEventListener('keydown', (e) => {
+            if (this.isTextField(e.target)) return;
+            this.heldKeys.set(e.code, { key: e.key, code: e.code, keyCode: e.keyCode, location: e.location });
             this.releaseControlFocus(e);
             this.handleKeyDown(e);
-            e = this.cemcorpKeypadEvent(e, false);
-            e = this.composeAccent(e);
-            if (this.programManager && this.programManager.isRunning()) {
-                this.programManager.handleInput(e);
-                return;
-            }
-            if (
-				this.loginActive &&
-				this.loginState !== 'loggedin'
-			) {
-				this.handleLoginInput(e);
-			}
-			if (
-				this.programManager &&
-				this.programManager.isMenuActive()
-			) {
-				this.programManager.handleMenuInput(e);
-			}
+            this.deliverKey(this.composeAccent(this.cemcorpKeypadEvent(e, false)));
         });
         
         window.addEventListener('keyup', (e) => {
+            const held = this.heldKeys.delete(e.code);
+            if (!held && this.isTextField(e.target)) return;
             this.handleKeyUp(e);
             e = this.cemcorpKeypadEvent(e, true);
-            if (this.programManager && this.programManager.isRunning()) {
+            if (this.programManager.isRunning()) {
                 this.programManager.handleRelease(e);
             }
             // A latched on-screen modifier is used up by the next key, real or simulated.
@@ -1281,6 +1215,8 @@ class ICONSimulator {
                 this.releaseLatchedModifiers();
             }
         });
+        
+        window.addEventListener('blur', () => this.releaseHeldKeys());
         
         const activeSimulatedKeys = new Map();
 		const pressSimulatedKey = (key, pointerId) => {
@@ -1321,6 +1257,32 @@ class ICONSimulator {
 		window.addEventListener('pointercancel', (e) => {
 			releaseSimulatedKey(e.pointerId);
 		});
+    }
+
+    // The panel's text boxes keep their own keystrokes; the ICON never sees them.
+    isTextField(el) {
+        return !!el && !!el.matches &&
+            el.matches('textarea, [contenteditable], input:not([type="range"]):not([type="checkbox"])');
+    }
+
+    // When the window loses focus (Alt+Tab, Ctrl+Tab...) the browser never
+    // reports the keys being let go, which would leave Ctrl held down in the
+    // running program. Release them all here, by the normal keyup route.
+    releaseHeldKeys() {
+        for (const key of [...this.heldKeys.values()]) {
+            window.dispatchEvent(new KeyboardEvent('keyup', key));
+        }
+    }
+
+    // Send a key press to whatever has the keyboard: program, login or menu.
+    deliverKey(event) {
+        if (this.programManager.isRunning()) {
+            this.programManager.handleInput(event);
+        } else if (this.loginActive) {
+            this.handleLoginInput(event);
+        } else if (this.programManager.isMenuActive()) {
+            this.programManager.handleMenuInput(event);
+        }
     }
 	
 	// Physical key identity.
@@ -1379,31 +1341,34 @@ class ICONSimulator {
 		this.setKeyActive(this.dataKeyForCode(code), pressed);
 	}
     
+    // lock: 'capsLock', 'scrollLock', 'numLock' or 'curLock'.
+    toggleLock(lock) {
+        this[lock] = !this[lock];
+        this.updateLockLEDs();
+    }
+
     handleKeyDown(e) {
-		if (e.key === 'CapsLock') {
-			this.capsLock = !this.capsLock;
-			this.updateLockLEDs();
-		}
-		if (e.key === 'ScrollLock') {
-			// On the CEMCORP keyboard a real Scroll Lock key is CUR LOCK.
-			if (this.bootStyle === 'text') this.curLock = !this.curLock;
-			else this.scrollLock = !this.scrollLock;
-			this.updateLockLEDs();
-		}
-		// The CEMCORP keyboard has no Num Lock (its keypad uses CUR LOCK, which
-		// a real Scroll Lock key toggles), so a real Num Lock does nothing there.
-		if (e.key === 'NumLock' && this.bootStyle !== 'text') {
-			this.numLock = !this.numLock;
-			this.updateLockLEDs();
-		}
-		this.highlightKey(e.code, true);
-		if (e.key.startsWith('F') && e.key.length <= 3) {
-			e.preventDefault();
-		}
-	}
-	handleKeyUp(e) {
-		this.highlightKey(e.code, false);
-	}
+        const cemcorp = this.bootStyle === 'text';
+        if (!e.repeat) {   // a held lock key toggles once
+            if (e.key === 'CapsLock') this.toggleLock('capsLock');
+            // On the CEMCORP keyboard a real Scroll Lock key is CUR LOCK.
+            if (e.key === 'ScrollLock') this.toggleLock(cemcorp ? 'curLock' : 'scrollLock');
+            // The CEMCORP keyboard has no Num Lock (its keypad uses CUR LOCK, which
+            // a real Scroll Lock key toggles), so a real Num Lock does nothing there.
+            if (e.key === 'NumLock' && !cemcorp) this.toggleLock('numLock');
+        }
+        this.highlightKey(e.code, true);
+        // Function keys belong to the ICON, but while it is off F5 and Ctrl+F5
+        // can still reload the page.
+        const reload = e.key === 'F5' && !this.isPoweredOn;
+        if (e.key.startsWith('F') && e.key.length <= 3 && !reload) {
+            e.preventDefault();
+        }
+    }
+
+    handleKeyUp(e) {
+        this.highlightKey(e.code, false);
+    }
     
     handleKeyPress(keyValue) {
         if (!keyValue) return;
@@ -1419,14 +1384,10 @@ class ICONSimulator {
         let syntheticEvent = this.makeSyntheticKeyEvent(keyValue);
         // Lock keys toggle their state, then still reach the running program
         // (so emulated software and Input Test see them, as with a real keyboard).
-        if (keyValue === 'CapsLock') { this.capsLock = !this.capsLock; this.updateLockLEDs(); }
-        if (keyValue === 'ScrollLock') { this.scrollLock = !this.scrollLock; this.updateLockLEDs(); }
-        if (keyValue === 'NumLock') {
-            // On the CEMCORP keyboard this key is CUR LOCK.
-            if (this.bootStyle === 'text') this.curLock = !this.curLock;
-            else this.numLock = !this.numLock;
-            this.updateLockLEDs();
-        }
+        if (keyValue === 'CapsLock') this.toggleLock('capsLock');
+        if (keyValue === 'ScrollLock') this.toggleLock('scrollLock');
+        // On the CEMCORP keyboard this key is CUR LOCK.
+        if (keyValue === 'NumLock') this.toggleLock(this.bootStyle === 'text' ? 'curLock' : 'numLock');
         // Action keys double as the trackball buttons.
         if (keyValue === 'ActionL' || keyValue === 'ActionR') {
             this.handleTrackballClick(keyValue === 'ActionL' ? 'left' : 'right');
@@ -1440,28 +1401,7 @@ class ICONSimulator {
                 syntheticEvent = this.composeAccent(syntheticEvent);
             }
         }
-        if (
-			this.programManager &&
-			this.programManager.isRunning()
-		) {
-			this.programManager.handleInput(
-				syntheticEvent
-			);
-		} else if (
-			this.loginActive &&
-			this.loginState !== 'loggedin'
-		) {
-			this.handleLoginInput(
-				syntheticEvent
-			);
-		} else if (
-			this.programManager &&
-			this.programManager.isMenuActive()
-		) {
-			this.programManager.handleMenuInput(
-				syntheticEvent
-			);
-		}
+        this.deliverKey(syntheticEvent);
     }
     
     handleKeyRelease(keyValue) {
@@ -1478,12 +1418,8 @@ class ICONSimulator {
 	}
 
 	dispatchKeyRelease(keyValue) {
-		const syntheticEvent = this.makeSyntheticKeyEvent(keyValue);
-		if (
-			this.programManager &&
-			this.programManager.isRunning()
-		) {
-			this.programManager.handleRelease(syntheticEvent);
+		if (this.programManager.isRunning()) {
+			this.programManager.handleRelease(this.makeSyntheticKeyEvent(keyValue));
 		}
 	}
 
@@ -1575,10 +1511,6 @@ class ICONSimulator {
     // ICON 2, and every other key, pass through unchanged.
     cemcorpKeypadEvent(e, release) {
         if (this.bootStyle !== 'text' || !/^Numpad([0-9]|Decimal)$/.test(e.code)) return e;
-        const t = e.target;
-        if (t && t.matches && t.matches('textarea, [contenteditable], input:not([type="range"]):not([type="checkbox"])')) {
-            return e;  // typing into a control panel field
-        }
         let effective;
         if (release) {
             effective = this.keypadDownAs.get(e.code) || e.code;
@@ -1600,108 +1532,35 @@ class ICONSimulator {
         };
     }
 
+    // The event.key for a data-key name; names not listed are already key names.
     mapKeyValueToKey(keyValue) {
         const keyMap = {
             // CEMCORP-specific keys
             'HomeClr': 'Home', 'EAcute': 'é', 'CCedilla': 'ç',
             'GuillemetsAngled': '«', 'NumpadComma': ',', 'IntlBackslash': '\\',
-            'Space': ' ', 'Enter': 'Enter', 'NumpadEnter': 'Enter',
-            'Backspace': 'Backspace', 'Tab': 'Tab', 'Escape': 'Escape',
-            'ArrowUp': 'ArrowUp', 'ArrowDown': 'ArrowDown',
-            'ArrowLeft': 'ArrowLeft', 'ArrowRight': 'ArrowRight',
+            'Space': ' ', 'NumpadEnter': 'Enter',
             'ShiftLeft': 'Shift', 'ShiftRight': 'Shift',
             'ControlLeft': 'Control', 'AltLeft': 'Alt',
-            'Delete': 'Delete', 'Insert': 'Insert',
-            'Home': 'Home', 'End': 'End', 'PageUp': 'PageUp', 'PageDown': 'PageDown',
-            'Numpad0': '0', 'Numpad1': '1', 'Numpad2': '2', 'Numpad3': '3',
-            'Numpad4': '4', 'Numpad5': '5', 'Numpad6': '6', 'Numpad7': '7',
-            'Numpad8': '8', 'Numpad9': '9', 'NumpadDecimal': '.',
-            'NumpadAdd': '+', 'NumpadSubtract': '-', 'NumpadMultiply': '*', 'NumpadDivide': '/'
+            'NumpadDecimal': '.', 'NumpadAdd': '+', 'NumpadSubtract': '-',
+            'NumpadMultiply': '*', 'NumpadDivide': '/'
         };
         if (this.accentComposer && ICON_DEAD_KEYS[keyValue]) return 'Dead';
         if (keyMap[keyValue]) return keyMap[keyValue];
-        if (keyValue.length === 1) return keyValue.toLowerCase();
-        if (keyValue.match(/^F\d+$/)) return keyValue;
-        return keyValue;
+        const digit = /^Numpad([0-9])$/.exec(keyValue);
+        return digit ? digit[1] : keyValue;
     }
-	
-	mapKeyValueToCode(keyValue) {
-		const codeMap = {
-			'HomeClr': 'Home',
-			'IntlBackslash': 'IntlBackslash',
-			'Space': 'Space',
-			'Enter': 'Enter',
-			'NumpadEnter': 'NumpadEnter',
-			'Backspace': 'Backspace',
-			'Tab': 'Tab',
-			'Escape': 'Escape',
-			'ArrowUp': 'ArrowUp',
-			'ArrowDown': 'ArrowDown',
-			'ArrowLeft': 'ArrowLeft',
-			'ArrowRight': 'ArrowRight',
-			'ShiftLeft': 'ShiftLeft',
-			'ShiftRight': 'ShiftRight',
-			'ControlLeft': 'ControlLeft',
-			'ControlRight': 'ControlRight',
-			'AltLeft': 'AltLeft',
-			'AltRight': 'AltRight',
-			'Delete': 'Delete',
-			'Insert': 'Insert',
-			'Home': 'Home',
-			'End': 'End',
-			'PageUp': 'PageUp',
-			'PageDown': 'PageDown',
-			'CapsLock': 'CapsLock',
-			'ScrollLock': 'ScrollLock',
-			'NumLock': 'NumLock',
-			'PrintScreen': 'PrintScreen',
-			'Pause': 'Pause',
-			'Numpad0': 'Numpad0',
-			'Numpad1': 'Numpad1',
-			'Numpad2': 'Numpad2',
-			'Numpad3': 'Numpad3',
-			'Numpad4': 'Numpad4',
-			'Numpad5': 'Numpad5',
-			'Numpad6': 'Numpad6',
-			'Numpad7': 'Numpad7',
-			'Numpad8': 'Numpad8',
-			'Numpad9': 'Numpad9',
-			'NumpadDecimal': 'NumpadDecimal',
-			'NumpadDivide': 'NumpadDivide',
-			'NumpadMultiply': 'NumpadMultiply',
-			'NumpadSubtract': 'NumpadSubtract',
-			'NumpadAdd': 'NumpadAdd',
-		};
-		if (codeMap[keyValue]) {
-			return codeMap[keyValue];
-		}
-		if (/^[a-z]$/i.test(keyValue)) {
-			return `Key${keyValue.toUpperCase()}`;
-		}
-		if (/^[0-9]$/.test(keyValue)) {
-			return `Digit${keyValue}`;
-		}
-		const punctuation = {
-			'`': 'Backquote',
-			'-': 'Minus',
-			'=': 'Equal',
-			'[': 'BracketLeft',
-			']': 'BracketRight',
-			'\\': 'Backslash',
-			';': 'Semicolon',
-			"'": 'Quote',
-			',': 'Comma',
-			'.': 'Period',
-			'/': 'Slash'
-		};
-		if (punctuation[keyValue]) {
-			return punctuation[keyValue];
-		}
-		if (/^F([1-9]|1[0-2])$/.test(keyValue)) {
-			return keyValue;
-		}
-		return keyValue;
-	}
+
+    // The event.code for a data-key name; names not listed are already codes.
+    mapKeyValueToCode(keyValue) {
+        if (/^[a-z]$/.test(keyValue)) return `Key${keyValue.toUpperCase()}`;
+        if (/^[0-9]$/.test(keyValue)) return `Digit${keyValue}`;
+        const codeMap = {
+            'HomeClr': 'Home',
+            '`': 'Backquote', '-': 'Minus', '=': 'Equal', '[': 'BracketLeft', ']': 'BracketRight',
+            '\\': 'Backslash', ';': 'Semicolon', "'": 'Quote', ',': 'Comma', '.': 'Period', '/': 'Slash'
+        };
+        return codeMap[keyValue] || keyValue;
+    }
     
     // ---- Icon-QNX dead-key accent composition (see icon-accents.js) ----
     // Returns the event to dispatch: the ORIGINAL event, untouched, unless an accent is
@@ -1744,19 +1603,11 @@ class ICONSimulator {
     }
 
     updateLockLEDs() {
-        // All lock lights are dark while the machine is off.
-        const on = !!this.isPoweredOn;
-        const caps = on && this.capsLock, scroll = on && this.scrollLock,
-              num = on && this.numLock, cur = on && this.curLock;
-        this.capsLed.classList.toggle('active', caps);
-        this.scrollLed.classList.toggle('active', scroll);
-        this.numLed.classList.toggle('active', num);
-        this.cemcorpLeds.cur.forEach(led => led && led.classList.toggle('active', cur));
-        this.cemcorpLeds.caps.forEach(led => led && led.classList.toggle('active', caps));
-        const photo = this.photoLeds || {};
-        if (photo.caps) photo.caps.classList.toggle('active', caps);
-        if (photo.scroll) photo.scroll.classList.toggle('active', scroll);
-        if (photo.num) photo.num.classList.toggle('active', num);
+        for (const [lock, leds] of Object.entries(this.lockLeds)) {
+            // All lock lights are dark while the machine is off.
+            const lit = !!this.isPoweredOn && this[`${lock}Lock`];
+            leds.forEach(led => led.classList.toggle('active', lit));
+        }
     }
 
     // Lock state at power-on: everything off, CUR LOCK included.
@@ -1783,21 +1634,25 @@ class ICONSimulator {
     }
     
     setupTrackball() {
-        this.trackball.addEventListener('mousedown', (e) => {
+        const startDrag = (e) => {
             e.preventDefault();
+            this.trackballState.ball = e.currentTarget;
             this.trackballState.isDragging = true;
             this.trackballState.startX = e.clientX;
             this.trackballState.startY = e.clientY;
             this.trackballState.velocityX = 0;
             this.trackballState.velocityY = 0;
-        });
+        };
+        for (const id of ['trackball', 'cemcorp-trackball']) {
+            document.getElementById(id).addEventListener('mousedown', startDrag);
+        }
         window.addEventListener('mousemove', (e) => {
             if (this.trackballState.isDragging) {
                 const deltaX = e.clientX - this.trackballState.startX;
                 const deltaY = e.clientY - this.trackballState.startY;
                 const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
                 this.trackballState.currentRotation += distance * 0.3;
-                this.trackball.style.transform = `rotate(${this.trackballState.currentRotation}deg)`;
+                this.trackballState.ball.style.transform = `rotate(${this.trackballState.currentRotation}deg)`;
                 this.trackballState.velocityX = deltaX * 0.3;
                 this.trackballState.velocityY = deltaY * 0.3;
                 this.cursorX = Math.max(0, Math.min(640, this.cursorX + deltaX * 0.4));
@@ -1835,7 +1690,7 @@ class ICONSimulator {
             const speed = Math.sqrt(this.trackballState.velocityX ** 2 + this.trackballState.velocityY ** 2);
             if (speed > 0.5) {
                 this.trackballState.currentRotation += speed * 0.5;
-                this.trackball.style.transform = `rotate(${this.trackballState.currentRotation}deg)`;
+                this.trackballState.ball.style.transform = `rotate(${this.trackballState.currentRotation}deg)`;
                 this.trackballState.velocityX *= friction;
                 this.trackballState.velocityY *= friction;
                 requestAnimationFrame(animate);
@@ -1844,21 +1699,6 @@ class ICONSimulator {
         if (Math.abs(this.trackballState.velocityX) > 0.5 || Math.abs(this.trackballState.velocityY) > 0.5) {
             requestAnimationFrame(animate);
         }
-    }
-    
-    powerOn() {
-        console.log('Power on - boot sequence (Phase 2)');
-        this.canvas.style.opacity = '0';
-        setTimeout(() => {
-            this.canvas.style.transition = 'opacity 1.2s ease-in-out';
-            this.canvas.style.opacity = '1';
-        }, 100);
-    }
-    
-    drawText(text, x, y, color = '#FFFFFF', size = 16) {
-        this.ctx.font = `${size}px "Courier New", monospace`;
-        this.ctx.fillStyle = color;
-        this.ctx.fillText(text, x, y);
     }
     
     handleLoginInput(e) {
@@ -1903,7 +1743,7 @@ class ICONSimulator {
         if (this.usernameInput === 'root' && this.passwordInput === 'superuser') {
             this.loginState = 'loggedin';
             this.loginActive = false;
-            this.showLoggedInScreen();
+            this.programManager.showMenu();
         } else {
             this.usernameInput = '';
             this.passwordInput = '';
@@ -1912,26 +1752,11 @@ class ICONSimulator {
         }
     }
     
-	redrawCurrentScreen() {
-		if (!this.isPoweredOn) {
-			return;
-		}
-		if (this.loginActive && this.loginState !== 'loggedin') {
-			this.redrawLogin();
-			return;
-		}
-		if (this.programManager && this.programManager.isMenuActive()) {
-			this.showLoggedInScreen();
-		}
-	}
-    
-    showLoggedInScreen() {
-    if (this.programManager) {
-        this.programManager.showMenu();
-    } else {
-        this.clearScreen();
+    redrawCurrentScreen() {
+        if (!this.isPoweredOn) return;
+        if (this.loginActive) this.redrawLogin();
+        else if (this.programManager.isMenuActive()) this.programManager.showMenu();
     }
-}
 }
 // Initialize when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
@@ -1939,15 +1764,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.iconSimulator = simulator;
     simulator.programManager = new ProgramManager(simulator);
     window.programManager = simulator.programManager;
-    console.log('Simulator ready! Try:');
-    console.log('  • Press keys (watch lock indicators)');
-    console.log('  • Click Action keys (top corners)');
-    console.log('  • Drag the BLACK trackball');
-    console.log('  • Toggle Caps/Scroll/Num Lock');
-    console.log('');
-    console.log('Access: window.iconSimulator');
-    console.log('Programs: window.programManager');
-    console.log('Next Phase: Boot sequence and QNX shell');
+    console.log('Simulator ready. Access: window.iconSimulator, window.programManager');
 });
 document.addEventListener('contextmenu', (e) => {
     if (e.target.closest('.trackball-ball') || e.target.closest('.key')) { e.preventDefault(); }

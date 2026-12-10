@@ -138,6 +138,15 @@ keypad keys follow CUR LOCK as well: on CEMCORP the simulator identifies them
 by `event.code` and rebuilds the event (with `physicalKey` set), ignoring the
 PC's Num Lock state. On ICON 2 real keypad keys pass through unchanged.
 
+In DOS programs on CEMCORP, `EmulatorProgram.mapKey()` sends keypad digits and
+the decimal point as the main keyboard's, and doesn't pass CUR LOCK on: DOS has
+a Num Lock of its own, which starts off.
+
+A key held down repeats, with `event.repeat` set; ignore those if one press
+should act once. Call `event.preventDefault?.()` for keys the program uses, so
+that Space, Tab and the arrows don't also scroll or move around the page. When
+the window loses focus, every held key is released through `handleRelease()`.
+
 ## Emulated program template
 
 ```javascript

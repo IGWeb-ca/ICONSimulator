@@ -46,7 +46,9 @@ event then goes to the running program, the login screen, or the menu.
   the on-screen CUR LOCK key or press a real Scroll Lock to toggle it (the
   CEMCORP keyboard has no Num Lock, so a real Num Lock does nothing). A real
   keyboard's numeric keypad follows CUR LOCK too, whatever the PC's own Num
-  Lock state. All lock lights are dark while the machine is off.
+  Lock state. In DOS programs the keypad digits are sent as the main
+  keyboard's, because DOS has a Num Lock of its own that starts off. All lock
+  lights are dark while the machine is off.
 - **CEMCORP É, Ç, «»** type é, ç and «. **HOME CLR** sends Home.
 
 ## Key identity

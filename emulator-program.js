@@ -13,19 +13,11 @@ class EmulatorProgram extends Program {
         this.viceFrame = null;
         this.viceAudioContext = null;
         this.viceKeypressForwarder = null;
-		
-		// Temporary VICE lifecycle diagnostics
-        this.lifecycleDiagnosticsActive = false;
-        this.lifecycleDiagnosticsTimer = null;
-        this.lifecycleDiagnosticsLastTick = 0;
-        this.lifecycleDiagnosticsStartedAt = 0;
-        this.lifecycleDiagnosticsHandlers = null;
 
-        // VICE startup timing
-        this.viceWarpStartedAt = null;
-
-        this.emulatorWidth = 640;
-        this.emulatorHeight = 480;
+        // Reused for every DOS video frame: an ImageData the size of the
+        // emulator's screen, and the same pixels as 32-bit values.
+        this.frameImage = null;
+        this.framePixels = null;
 
         this.ci = null;
 
@@ -261,7 +253,6 @@ class EmulatorProgram extends Program {
     }
 
     stop() {
-		this.stopLifecycleDiagnostics();
         if (this.stopping) {
             return;
         }
@@ -372,20 +363,25 @@ class EmulatorProgram extends Program {
      */
 
     async buildInitFs(config) {
-        const initFs = [];
-
         const files = Array.isArray(config.files)
             ? config.files
             : [];
 
-        for (const definition of files) {
-            initFs.push(
-                await this.buildFileEntry(
-                    config,
-                    definition
-                )
-            );
-        }
+        // Fetch several files at once, keeping them in their listed order.
+        const initFs = new Array(files.length);
+        let next = 0;
+        const fetchFiles = async () => {
+            while (next < files.length && !this.stopped) {
+                const index = next++;
+                try {
+                    initFs[index] = await this.buildFileEntry(config, files[index]);
+                } catch (error) {
+                    next = files.length;   // the launch has failed: fetch no more
+                    throw error;
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: 6 }, fetchFiles));
 
         initFs.push({
             dosboxConf:
@@ -678,17 +674,20 @@ class EmulatorProgram extends Program {
     }
 
     destroyViewport() {
-        if (this.container) {
-            this.container.remove();
+        // Already removed. An emulator can report its exit after another
+        // program has started, whose screen must be left alone.
+        if (!this.container) {
+            return;
         }
+
+        this.container.remove();
 
         this.container = null;
         this.emulatorCanvas = null;
         this.emulatorCtx = null;
 		this.emulatorFont = null;
-
-        this.emulatorWidth = 640;
-        this.emulatorHeight = 480;
+        this.frameImage = null;
+        this.framePixels = null;
 
         this.canvas.style.visibility =
             "visible";
@@ -701,9 +700,6 @@ class EmulatorProgram extends Program {
         ) {
             return;
         }
-
-        this.emulatorWidth = width;
-        this.emulatorHeight = height;
 
         if (
             this.emulatorCanvas.width !== width ||
@@ -728,74 +724,37 @@ class EmulatorProgram extends Program {
             return;
         }
 
-        const width =
-            this.emulatorCanvas.width;
-
-        const height =
-            this.emulatorCanvas.height;
+        const { width, height } = this.emulatorCanvas;
 
         if (
-            rgba &&
-            rgba.length ===
-                width * height * 4
+            !this.frameImage ||
+            this.frameImage.width !== width ||
+            this.frameImage.height !== height
         ) {
-            const imageData =
-                new ImageData(
-                    new Uint8ClampedArray(rgba),
-                    width,
-                    height
-                );
+            this.frameImage =
+                this.emulatorCtx.createImageData(width, height);
+            this.framePixels =
+                new Uint32Array(this.frameImage.data.buffer);
+        }
 
-            this.emulatorCtx.putImageData(
-                imageData,
-                0,
-                0
-            );
+        const pixels = this.framePixels;
 
+        if (rgba && rgba.length === pixels.length * 4) {
+            this.frameImage.data.set(rgba);
+        } else if (rgb && rgb.length === pixels.length * 3) {
+            // One opaque pixel at a time: alpha, blue, green, red.
+            for (let i = 0, j = 0; j < pixels.length; i += 3, j++) {
+                pixels[j] =
+                    0xff000000 |
+                    rgb[i + 2] << 16 |
+                    rgb[i + 1] << 8 |
+                    rgb[i];
+            }
+        } else {
             return;
         }
 
-        if (
-            rgb &&
-            rgb.length ===
-                width * height * 3
-        ) {
-            const rgbaData =
-                new Uint8ClampedArray(
-                    width * height * 4
-                );
-
-            for (
-                let i = 0, j = 0;
-                i < rgb.length;
-                i += 3, j += 4
-            ) {
-                rgbaData[j] =
-                    rgb[i];
-
-                rgbaData[j + 1] =
-                    rgb[i + 1];
-
-                rgbaData[j + 2] =
-                    rgb[i + 2];
-
-                rgbaData[j + 3] =
-                    255;
-            }
-
-            const imageData =
-                new ImageData(
-                    rgbaData,
-                    width,
-                    height
-                );
-
-            this.emulatorCtx.putImageData(
-                imageData,
-                0,
-                0
-            );
-        }
+        this.emulatorCtx.putImageData(this.frameImage, 0, 0);
     }
 
     showEmulatorStatus(message) {
@@ -875,8 +834,6 @@ class EmulatorProgram extends Program {
 	async startViceBackend(config) {
         const title = this.getEmulatorTitle();
         const vice = config.vice || {};
-		
-		this.startLifecycleDiagnostics();
 
         this.createEmulatorCanvas();
         this.showEmulatorStatus(
@@ -896,17 +853,11 @@ class EmulatorProgram extends Program {
             );
         }
 
-		const diskLoadStartedAt = performance.now();
         const diskData =
             await this.fetchEmulatorFile(
                 config,
                 diskImage
             );
-		console.log(
-            `[ICON VICE][Timing] D64 fetch completed in ${
-                ((performance.now() - diskLoadStartedAt) / 1000).toFixed(3)
-            }s`
-        );
 
         if (this.stopped) {
             return;
@@ -995,15 +946,6 @@ class EmulatorProgram extends Program {
 		);
 
 		return args;
-
-		/*
-        args.push(
-            "-soundvolume",
-            String(Math.round(this.volume * 100))
-        );
-		*/
-
-        //return args;
     }
 
     /*
@@ -1103,19 +1045,8 @@ class EmulatorProgram extends Program {
                     }
                 ],
 
-				print: (text) => {
-                    this.recordViceConsole(
-                        "log",
-                        text
-                    );
-                },
-
-                printErr: (text) => {
-                    this.recordViceConsole(
-                        "warn",
-                        text
-                    );
-                },
+                print: (text) => console.log("[ICON VICE]", text),
+                printErr: (text) => console.warn("[ICON VICE]", text),
 
                 onRuntimeInitialized: () => {
                     if (this.viceFrame !== frame) {
@@ -1125,7 +1056,7 @@ class EmulatorProgram extends Program {
                     this.viceModule = win.Module;
 
                     console.log(
-                        "[ICON VICE][Timing] VICE runtime initialized."
+                        "[ICON VICE] VICE runtime initialized."
                     );
 
                     finishResolve();
@@ -1217,251 +1148,7 @@ class EmulatorProgram extends Program {
         }
     }
 
-	    startLifecycleDiagnostics() {
-        if (this.lifecycleDiagnosticsActive) {
-            return;
-        }
-
-        this.lifecycleDiagnosticsActive = true;
-        this.lifecycleDiagnosticsStartedAt = performance.now();
-        this.lifecycleDiagnosticsLastTick =
-            this.lifecycleDiagnosticsStartedAt;
-
-        const report = (eventName) => {
-            const elapsed =
-                (
-                    performance.now() -
-                    this.lifecycleDiagnosticsStartedAt
-                ) / 1000;
-
-            console.log(
-                `[ICON VICE][Lifecycle +${elapsed.toFixed(3)}s] ${eventName}`,
-                {
-                    visibility: document.visibilityState,
-                    hidden: document.hidden,
-                    hasFocus: document.hasFocus()
-                }
-            );
-        };
-
-        const visibilityHandler = () => {
-            report("visibilitychange");
-        };
-
-        const focusHandler = () => {
-            report("window focus");
-        };
-
-        const blurHandler = () => {
-            report("window blur");
-        };
-
-        const pageHideHandler = () => {
-            report("pagehide");
-        };
-
-        const pageShowHandler = () => {
-            report("pageshow");
-        };
-
-        const freezeHandler = () => {
-            report("freeze");
-        };
-
-        const resumeHandler = () => {
-            report("resume");
-        };
-
-        document.addEventListener(
-            "visibilitychange",
-            visibilityHandler
-        );
-
-        window.addEventListener(
-            "focus",
-            focusHandler
-        );
-
-        window.addEventListener(
-            "blur",
-            blurHandler
-        );
-
-        window.addEventListener(
-            "pagehide",
-            pageHideHandler
-        );
-
-        window.addEventListener(
-            "pageshow",
-            pageShowHandler
-        );
-
-        window.addEventListener(
-            "freeze",
-            freezeHandler
-        );
-
-        window.addEventListener(
-            "resume",
-            resumeHandler
-        );
-
-        this.lifecycleDiagnosticsHandlers = {
-            visibilityHandler,
-            focusHandler,
-            blurHandler,
-            pageHideHandler,
-            pageShowHandler,
-            freezeHandler,
-            resumeHandler
-        };
-
-        this.lifecycleDiagnosticsTimer =
-            setInterval(() => {
-                const now = performance.now();
-
-                const gap =
-                    now -
-                    this.lifecycleDiagnosticsLastTick;
-
-                this.lifecycleDiagnosticsLastTick = now;
-
-                if (gap > 1500) {
-                    console.warn(
-                        `[ICON VICE][Lifecycle] Timer gap detected: ${gap.toFixed(0)} ms`,
-                        {
-                            visibility: document.visibilityState,
-                            hidden: document.hidden,
-                            hasFocus: document.hasFocus()
-                        }
-                    );
-                }
-            }, 500);
-
-        report("diagnostics started");
-    }
-
-    stopLifecycleDiagnostics() {
-        if (!this.lifecycleDiagnosticsActive) {
-            return;
-        }
-
-        if (this.lifecycleDiagnosticsTimer) {
-            clearInterval(
-                this.lifecycleDiagnosticsTimer
-            );
-
-            this.lifecycleDiagnosticsTimer = null;
-        }
-
-        const handlers =
-            this.lifecycleDiagnosticsHandlers;
-
-        if (handlers) {
-            document.removeEventListener(
-                "visibilitychange",
-                handlers.visibilityHandler
-            );
-
-            window.removeEventListener(
-                "focus",
-                handlers.focusHandler
-            );
-
-            window.removeEventListener(
-                "blur",
-                handlers.blurHandler
-            );
-
-            window.removeEventListener(
-                "pagehide",
-                handlers.pageHideHandler
-            );
-
-            window.removeEventListener(
-                "pageshow",
-                handlers.pageShowHandler
-            );
-
-            window.removeEventListener(
-                "freeze",
-                handlers.freezeHandler
-            );
-
-            window.removeEventListener(
-                "resume",
-                handlers.resumeHandler
-            );
-        }
-
-        this.lifecycleDiagnosticsHandlers = null;
-        this.lifecycleDiagnosticsActive = false;
-
-        console.log(
-            "[ICON VICE][Lifecycle] Diagnostics stopped."
-        );
-    }
-	
-	recordViceConsole(level, text) {
-        const message = String(text ?? "");
-        const elapsed =
-            this.lifecycleDiagnosticsStartedAt
-                ? (
-                    (performance.now() -
-                        this.lifecycleDiagnosticsStartedAt) / 1000
-                ).toFixed(3)
-                : "0.000";
-
-        const prefix =
-            `[ICON VICE +${elapsed}s]`;
-
-        if (level === "warn") {
-            console.warn(prefix, message);
-        } else {
-            console.log(prefix, message);
-        }
-
-        if (
-            /AUTOSTART: Turning Warp mode on/i.test(message)
-        ) {
-            this.viceWarpStartedAt = performance.now();
-
-            console.log(
-                "[ICON VICE][Timing] Autostart warp mode started."
-            );
-        }
-
-        if (
-            /AUTOSTART: Turning Warp mode off/i.test(message)
-        ) {
-            if (this.viceWarpStartedAt !== null) {
-                const duration =
-                    (
-                        performance.now() -
-                        this.viceWarpStartedAt
-                    ) / 1000;
-
-                console.log(
-                    `[ICON VICE][Timing] Autostart warp duration: ${duration.toFixed(3)}s`
-                );
-
-                this.viceWarpStartedAt = null;
-            }
-        }
-
-        if (
-            /Buffer drained|machine is too slow/i.test(message)
-        ) {
-            console.warn(
-                "[ICON VICE][Performance]",
-                message
-            );
-        }
-    }
-
-	handleViceExit(status) {
-        this.stopLifecycleDiagnostics();
+    handleViceExit(status) {
         this.stopAudio();
 
         // Called from inside the VICE iframe's own script, so remove the
@@ -1891,257 +1578,86 @@ class EmulatorProgram extends Program {
         );
     }
 
+    // SDL key codes, for VICE.
+    static VICE_KEYS = {
+        Escape: 27, Enter: 13, Tab: 9, Backspace: 8, Insert: 277, Delete: 127,
+        ArrowUp: 273, ArrowDown: 274, ArrowRight: 275, ArrowLeft: 276,
+        Home: 278, End: 279, PageUp: 280, PageDown: 281,
+        F1: 282, F2: 283, F3: 284, F4: 285, F5: 286, F6: 287,
+        F7: 288, F8: 289, F9: 290, F10: 291, F11: 292, F12: 293,
+        NumLock: 300, CapsLock: 301, ScrollLock: 302,
+        ShiftRight: 303, ShiftLeft: 304, ControlRight: 305, ControlLeft: 306,
+        AltRight: 307, AltLeft: 308, MetaRight: 309, MetaLeft: 310,
+        PrintScreen: 316, Pause: 318,
+        Numpad0: 256, Numpad1: 257, Numpad2: 258, Numpad3: 259, Numpad4: 260,
+        Numpad5: 261, Numpad6: 262, Numpad7: 263, Numpad8: 264, Numpad9: 265,
+        NumpadDecimal: 266, NumpadDivide: 267, NumpadMultiply: 268,
+        NumpadSubtract: 269, NumpadAdd: 270, NumpadEnter: 271, NumpadEqual: 272
+    };
+
+    // js-dos (Sokol) key codes, for DOSBox.
+    static DOS_KEYS = {
+        Escape: 256, Enter: 257, Tab: 258, Backspace: 259, Insert: 260, Delete: 261,
+        ArrowRight: 262, ArrowLeft: 263, ArrowDown: 264, ArrowUp: 265,
+        PageUp: 266, PageDown: 267, Home: 268, End: 269,
+        CapsLock: 280, ScrollLock: 281, NumLock: 282, PrintScreen: 283, Pause: 284,
+        F1: 290, F2: 291, F3: 292, F4: 293, F5: 294, F6: 295,
+        F7: 296, F8: 297, F9: 298, F10: 299, F11: 300, F12: 301,
+        Numpad0: 320, Numpad1: 321, Numpad2: 322, Numpad3: 323, Numpad4: 324,
+        Numpad5: 325, Numpad6: 326, Numpad7: 327, Numpad8: 328, Numpad9: 329,
+        NumpadDecimal: 330, NumpadDivide: 331, NumpadMultiply: 332,
+        NumpadSubtract: 333, NumpadAdd: 334, NumpadEnter: 335, NumpadEqual: 336,
+        ShiftLeft: 340, ControlLeft: 341, AltLeft: 342, MetaLeft: 343,
+        ShiftRight: 344, ControlRight: 345, AltRight: 346, MetaRight: 347
+    };
+
+    // Keys that both emulators identify by their ASCII character.
+    static ASCII_KEYS = {
+        Space: " ", Semicolon: ";", Equal: "=", Comma: ",", Minus: "-", Period: ".",
+        Slash: "/", Backquote: "`", BracketLeft: "[", Backslash: "\\", BracketRight: "]",
+        Quote: "'", NumpadComma: ",", IntlBackslash: "\\"
+    };
+
+    // An emulator's code for a key, or null if it has none.
+    lookUpKey(code, keys) {
+        const character =
+            /^(?:Key([A-Z])|Digit([0-9]))$/.exec(code);
+
+        if (character) {
+            return (character[1] || character[2]).charCodeAt(0);
+        }
+
+        return keys[code] ??
+            EmulatorProgram.ASCII_KEYS[code]?.charCodeAt(0) ??
+            null;
+    }
+
     mapViceKey(event) {
-        const code =
-            event.code;
+        const key =
+            this.lookUpKey(event.code, EmulatorProgram.VICE_KEYS);
 
-        // Printable letters use their lowercase ASCII/SDL values.
-        if (/^Key[A-Z]$/.test(code)) {
-            return code.charCodeAt(3) + 32;
-        }
-
-        // Printable digits use their ASCII/SDL values.
-        if (/^Digit[0-9]$/.test(code)) {
-            return code.charCodeAt(5);
-        }
-
-        const special = {
-            Escape: 27,
-            Enter: 13,
-            Tab: 9,
-            Backspace: 8,
-            Insert: 277,
-            Delete: 127,
-            ArrowUp: 273,
-            ArrowDown: 274,
-            ArrowRight: 275,
-            ArrowLeft: 276,
-            Home: 278,
-            End: 279,
-            PageUp: 280,
-            PageDown: 281,
-            F1: 282,
-            F2: 283,
-            F3: 284,
-            F4: 285,
-            F5: 286,
-            F6: 287,
-            F7: 288,
-            F8: 289,
-            F9: 290,
-            F10: 291,
-            F11: 292,
-            F12: 293,
-            NumLock: 300,
-            CapsLock: 301,
-            ScrollLock: 302,
-            ShiftRight: 303,
-            ShiftLeft: 304,
-            ControlRight: 305,
-            ControlLeft: 306,
-            AltRight: 307,
-            AltLeft: 308,
-            MetaRight: 309,
-            MetaLeft: 310,
-            PrintScreen: 316,
-            Pause: 318
-        };
-
-        if (
-            Object.prototype.hasOwnProperty.call(
-                special,
-                code
-            )
-        ) {
-            return special[code];
-        }
-
-        if (code === "Space") {
-            return 32;
-        }
-
-        const punctuation = {
-            Semicolon: 59,
-            Equal: 61,
-            Comma: 44,
-            Minus: 45,
-            Period: 46,
-            Slash: 47,
-            Backquote: 96,
-            BracketLeft: 91,
-            Backslash: 92,
-            BracketRight: 93,
-            Quote: 39,
-            NumpadComma: 44,
-            IntlBackslash: 92
-        };
-
-        if (
-            Object.prototype.hasOwnProperty.call(
-                punctuation,
-                code
-            )
-        ) {
-            return punctuation[code];
-        }
-
-        if (/^Numpad[0-9]$/.test(code)) {
-            return 256 +
-                parseInt(
-                    code.substring(6),
-                    10
-                );
-        }
-
-        const keypad = {
-            NumpadDecimal: 266,
-            NumpadDivide: 267,
-            NumpadMultiply: 268,
-            NumpadSubtract: 269,
-            NumpadAdd: 270,
-            NumpadEnter: 271,
-            NumpadEqual: 272
-        };
-
-        if (
-            Object.prototype.hasOwnProperty.call(
-                keypad,
-                code
-            )
-        ) {
-            return keypad[code];
-        }
-
-        return null;
+        // SDL's letter codes are lowercase.
+        return /^Key[A-Z]$/.test(event.code) ? key + 32 : key;
     }
 
     mapKey(event) {
-        const code =
-            event.code;
+        let code = event.code || "";
 
-        // Printable letters.
-        if (/^Key[A-Z]$/.test(code)) {
-            return code.charCodeAt(3);
+        if (this.simulator.bootStyle === "text") {
+            // DOS starts with its Num Lock off, which would turn keypad digits
+            // into cursor keys. The CEMCORP keypad is governed by CUR LOCK
+            // instead, and the simulator has already applied it: what arrives
+            // as a digit is a digit, so send the main keyboard's.
+            if (code === "NumLock" || code === "ScrollLock") {
+                return null;
+            }
+
+            code = code
+                .replace(/^Numpad(?=[0-9]$)/, "Digit")
+                .replace("NumpadDecimal", "Period");
         }
 
-        // Printable digits.
-        if (/^Digit[0-9]$/.test(code)) {
-            return code.charCodeAt(5);
-        }
-
-        // js-dos / Sokol special keys.
-        const special = {
-            Escape: 256,
-            Enter: 257,
-            NumpadEnter: 335,
-            Tab: 258,
-            Backspace: 259,
-            Insert: 260,
-            Delete: 261,
-            ArrowRight: 262,
-            ArrowLeft: 263,
-            ArrowDown: 264,
-            ArrowUp: 265,
-            PageUp: 266,
-            PageDown: 267,
-            Home: 268,
-            End: 269,
-            CapsLock: 280,
-            ScrollLock: 281,
-            NumLock: 282,
-            PrintScreen: 283,
-            Pause: 284,
-            F1: 290,
-            F2: 291,
-            F3: 292,
-            F4: 293,
-            F5: 294,
-            F6: 295,
-            F7: 296,
-            F8: 297,
-            F9: 298,
-            F10: 299,
-            F11: 300,
-            F12: 301,
-            ShiftLeft: 340,
-            ControlLeft: 341,
-            AltLeft: 342,
-            MetaLeft: 343,
-            ShiftRight: 344,
-            ControlRight: 345,
-            AltRight: 346,
-            MetaRight: 347
-        };
-
-        if (
-            Object.prototype.hasOwnProperty.call(
-                special,
-                code
-            )
-        ) {
-            return special[code];
-        }
-
-        if (code === "Space") {
-            return 32;
-        }
-
-        // Punctuation.
-        const punctuation = {
-            Semicolon: 59,
-            Equal: 61,
-            Comma: 44,
-            Minus: 45,
-            Period: 46,
-            Slash: 47,
-            Backquote: 96,
-            BracketLeft: 91,
-            Backslash: 92,
-            BracketRight: 93,
-            Quote: 39,
-            NumpadComma: 44,
-            IntlBackslash: 92
-        };
-
-        if (
-            Object.prototype.hasOwnProperty.call(
-                punctuation,
-                code
-            )
-        ) {
-            return punctuation[code];
-        }
-
-        // Numeric keypad.
-        if (/^Numpad[0-9]$/.test(code)) {
-            return (
-                320 +
-                parseInt(
-                    code.substring(6),
-                    10
-                )
-            );
-        }
-
-        const keypad = {
-            NumpadDecimal: 330,
-            NumpadDivide: 331,
-            NumpadMultiply: 332,
-            NumpadSubtract: 333,
-            NumpadAdd: 334,
-            NumpadEqual: 336
-        };
-
-        if (
-            Object.prototype.hasOwnProperty.call(
-                keypad,
-                code
-            )
-        ) {
-            return keypad[code];
-        }
-
-        return null;
+        return this.lookUpKey(code, EmulatorProgram.DOS_KEYS);
     }
 
     /*
@@ -2341,14 +1857,6 @@ class EmulatorProgram extends Program {
 
         const now =
             this.audioContext.currentTime;
-
-        if (
-            this.audioNextTime <
-            now - 0.1
-        ) {
-            this.audioNextTime =
-                now;
-        }
 
         if (
             this.audioNextTime <

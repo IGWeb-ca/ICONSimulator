@@ -47,9 +47,6 @@ CP437_TO_UNICODE.forEach((cp, code) => {
 class BitmapFont {
     constructor(ctx) {
         this.ctx = ctx;
-        this.charWidth8 = 8;
-        this.charHeight = 16;
-        this.charWidth16 = 16;
         
         // IBM PC VGA 8x16 character bitmaps (full ASCII + box drawing)
         // Built-in fonts
@@ -419,59 +416,45 @@ class BitmapFont {
 		this.loadIBMROM(buffer);
 	}
     
-    // Draw a single character at x,y using 8x16 bitmap
-    drawChar8x16(char, x, y, color = '#FFFFFF') {
+    // Draw one 8x16 glyph at x,y, each pixel `scale` wide. Returns the width
+    // even if the character has no glyph. Neighbouring pixels in a row are
+    // drawn as one rectangle; at fractional positions they are drawn singly,
+    // because the canvas blends the edges of each rectangle.
+    drawGlyph(char, x, y, color, scale) {
+        const width = 8 * scale;
         const bitmap = this.getGlyph(char);
-        if (!bitmap) return this.charWidth8; // Return width even if char not found
+        if (!bitmap) return width;
         
+        const joinPixels = Number.isInteger(x) && Number.isInteger(y);
         this.ctx.fillStyle = color;
-        
         for (let row = 0; row < 16; row++) {
-            const rowData = bitmap[row];
-            for (let col = 0; col < 8; col++) {
-                if (rowData & (0x80 >> col)) {
-                    this.ctx.fillRect(x + col, y + row, 1, 1);
-                }
+            const bits = bitmap[row];
+            let col = 0;
+            while (col < 8) {
+                if (!(bits & (0x80 >> col))) { col++; continue; }
+                let end = col + 1;
+                while (joinPixels && end < 8 && (bits & (0x80 >> end))) end++;
+                this.ctx.fillRect(x + col * scale, y + row, (end - col) * scale, 1);
+                col = end;
             }
         }
-        
-        return this.charWidth8;
+        return width;
     }
     
-    // Draw a string at x,y using 8x16 font
+    drawGlyphs(text, x, y, color, scale) {
+        for (let i = 0; i < text.length; i++) {
+            x += this.drawGlyph(text[i], x, y, color, scale);
+        }
+    }
+    
+    // Draw a string at x,y using the 8x16 font (80-column mode)
     drawText8x16(text, x, y, color = '#FFFFFF') {
-        let currentX = x;
-        for (let i = 0; i < text.length; i++) {
-            currentX += this.drawChar8x16(text[i], currentX, y, color);
-        }
+        this.drawGlyphs(text, x, y, color, 1);
     }
     
-    // Draw 16x16 (double-width) character for 40-column mode
-    drawChar16x16(char, x, y, color = '#FFFFFF') {
-        const bitmap = this.getGlyph(char);
-        if (!bitmap) return this.charWidth16;
-        
-        this.ctx.fillStyle = color;
-        
-        for (let row = 0; row < 16; row++) {
-            const rowData = bitmap[row];
-            for (let col = 0; col < 8; col++) {
-                if (rowData & (0x80 >> col)) {
-                    // Draw 2x2 pixels for each original pixel
-                    this.ctx.fillRect(x + (col * 2), y + row, 2, 1);
-                }
-            }
-        }
-        
-        return this.charWidth16;
-    }
-    
-    // Draw string in 40-column mode
+    // Draw a string in double-width characters (40-column mode)
     drawText16x16(text, x, y, color = '#FFFFFF') {
-        let currentX = x;
-        for (let i = 0; i < text.length; i++) {
-            currentX += this.drawChar16x16(text[i], currentX, y, color);
-        }
+        this.drawGlyphs(text, x, y, color, 2);
     }
 }
 

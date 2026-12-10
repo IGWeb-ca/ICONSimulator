@@ -30,6 +30,7 @@ class BuildABirdProgram extends Program {
 		}
         
         // Arrow keys to change selection
+        if (/^Arrow/.test(event.key)) event.preventDefault?.();   // don't scroll the page
         if (event.key === 'ArrowUp') {
             const parts = ['head', 'body', 'wings'];
             const index = parts.indexOf(this.selectedPart);

@@ -169,7 +169,10 @@ class OffshoreFishingProgram extends Program {
             )
         ) {
             event.preventDefault?.();
-            this.action();
+            // Holding the key down is still one press.
+            if (!event.repeat) {
+                this.action();
+            }
         }
     }
     bindMouseControls() {
