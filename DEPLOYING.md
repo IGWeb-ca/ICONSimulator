@@ -21,13 +21,21 @@ software/                    period software, one folder per program
 ```
 
 Without `js-dos/`, `vice/` or `software/`, the native programs (Input Test,
-fgED, Offshore Fishing, Build-A-Bird) still work and the emulated ones show
+fgED, Build-A-Bird) still work and the emulated ones show
 an error message instead of starting. Without the font file, the "IBM VGA"
 display font option is disabled.
 
 The js-dos runtime needs `emulators.js`, `wdosbox.js`, `wdosbox.wasm`,
 `wlibzip.js` and `wlibzip.wasm`. The `wdosbox-x*` and `webrtcnet*` files are
 only needed if a program is ever switched to the DOSBox-X backend or networking.
+
+## Compression and caching
+
+`.htaccess` asks an Apache or LiteSpeed server to compress the DOS emulator
+(`wdosbox.wasm`, 1.46 MB, about 0.5 MB compressed) and lets browsers keep
+everything in `js-dos/`, `vice/` and `software/` for a week. After replacing a
+file in one of those folders, returning visitors may use the old one for up to
+a week.
 
 ## Uploading
 

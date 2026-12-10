@@ -48,6 +48,8 @@ class ProgramManager {
      *       return 'Build-A-Bird';
      *   }
      *
+     * followed by its menuKind, if it has one: 'DOS', 'C64' or 'Re-Creation'.
+     *
      * Emulator programs fall back to emulatorConfig.title, and anything else
      * to its class name.
      */
@@ -61,6 +63,10 @@ class ProgramManager {
                     .replace(/Program$/, '')
                     .replace(/([a-z])([A-Z])/g, '$1 $2')
             ];
+        }
+        if (programClass.menuKind) {
+            lines = [...lines];
+            lines[lines.length - 1] += ` (${programClass.menuKind})`;
         }
         // The first line is numbered; any others are continuation lines.
         return lines.map((line, index) => (index === 0 ? `${id}. ` : '   ') + line);

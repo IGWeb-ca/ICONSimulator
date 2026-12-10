@@ -119,6 +119,9 @@ class FgedProgram extends Program {
     static get menuTitle() {
         return 'fgED';
     }
+    static get menuKind() {
+        return 'Re-Creation';
+    }
     start() {
         super.start();
         this.bindPointerControls();
@@ -486,87 +489,67 @@ class FgedProgram extends Program {
                 : this.fg
         );
     }
-    configureArtworkPen() {
-        this.artCtx.strokeStyle =
-            this.drawingColor();
-        this.artCtx.fillStyle =
-            this.drawingColor();
-        this.artCtx.lineWidth =
-            this.brushWidth();
-        this.artCtx.lineCap =
-            'round';
-        this.artCtx.lineJoin =
-            'round';
-    }
+    /*
+     * The ICON's screen had no blended pixels, so artwork is plotted one whole
+     * pixel at a time. The canvas's own lines and arcs would be smoothed.
+     */
     drawDot(point) {
-        this.configureArtworkPen();
-        const radius =
-            Math.max(
-                0.5,
-                this.brushWidth() / 2
-            );
-        this.artCtx.beginPath();
-        this.artCtx.arc(
-            point.x,
-            point.y,
-            radius,
-            0,
-            Math.PI * 2
-        );
-        this.artCtx.fill();
-    }
-    drawStroke(start, end) {
-        this.configureArtworkPen();
-        this.artCtx.beginPath();
-        this.artCtx.moveTo(
-            start.x,
-            start.y
-        );
-        this.artCtx.lineTo(
-            end.x,
-            end.y
-        );
-        this.artCtx.stroke();
-    }
-    drawRectangle(
-        start,
-        end,
-        filled
-    ) {
-        this.configureArtworkPen();
-        const x =
-            Math.min(
-                start.x,
-                end.x
-            );
-        const y =
-            Math.min(
-                start.y,
-                end.y
-            );
-        const w =
-            Math.abs(
-                end.x - start.x
-            );
-        const h =
-            Math.abs(
-                end.y - start.y
-            );
-        if (filled) {
-            this.artCtx.fillRect(
-                x,
-                y,
-                w,
-                h
-            );
-        } else {
-            this.artCtx.strokeRect(
-                x,
-                y,
-                w,
-                h
-            );
+        this.artCtx.fillStyle = this.drawingColor();
+        const r = (this.brushWidth() - 1) / 2;
+        for (let dy = -r; dy <= r; dy++) {
+            for (let dx = -r; dx <= r; dx++) {
+                // Round off the corners of the largest brush.
+                if (dx * dx + dy * dy <= r * r + 1) {
+                    this.artCtx.fillRect(point.x + dx, point.y + dy, 1, 1);
+                }
+            }
         }
+    }
+    // Bresenham's line, with the brush stamped at every step.
+    drawStroke(start, end) {
+        let { x, y } = start;
+        const dx = Math.abs(end.x - x);
+        const dy = -Math.abs(end.y - y);
+        const stepX = x < end.x ? 1 : -1;
+        const stepY = y < end.y ? 1 : -1;
+        let error = dx + dy;
+        for (;;) {
+            this.drawDot({ x, y });
+            if (x === end.x && y === end.y) {
+                return;
+            }
+            const doubled = 2 * error;
+            if (doubled >= dy) {
+                error += dy;
+                x += stepX;
+            }
+            if (doubled <= dx) {
+                error += dx;
+                y += stepY;
+            }
+        }
+    }
+    drawRectangle(start, end, filled) {
+        if (filled) {
+            this.artCtx.fillStyle = this.drawingColor();
+            // Both corners are included, as in the outline.
+            this.artCtx.fillRect(
+                Math.min(start.x, end.x),
+                Math.min(start.y, end.y),
+                Math.abs(end.x - start.x) + 1,
+                Math.abs(end.y - start.y) + 1
+            );
+            return;
+        }
+        const corners = [
+            start,
+            { x: end.x, y: start.y },
+            end,
+            { x: start.x, y: end.y }
+        ];
+        corners.forEach((corner, i) =>
+            this.drawStroke(corner, corners[(i + 1) % 4])
+        );
     }
     /*
      * Coordinate utilities
@@ -826,10 +809,10 @@ class FgedProgram extends Program {
          */
         if (this.anchorPoint) {
             const sx =
-                c.x +
+                c.x + .5 +
                 this.anchorPoint.x;
             const sy =
-                c.y +
+                c.y + .5 +
                 this.anchorPoint.y;
             this.ctx.strokeStyle =
                 this.fg;
@@ -937,8 +920,8 @@ class FgedProgram extends Program {
         ) {
             this.ctx.drawImage(
                 this.pointer,
-                p.x,
-                p.y,
+                Math.round(p.x),
+                Math.round(p.y),
                 20,
                 20
             );

@@ -17,6 +17,11 @@ class BuildABirdProgram extends Program {
 	static get menuTitle() {
 		return 'Build-A-Bird';
 	}
+	
+	// Not a re-creation of the ICON program: a placeholder.
+	static get menuKind() {
+		return 'Placeholder';
+	}
     
     start() {
         super.start();

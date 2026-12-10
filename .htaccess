@@ -1,1 +1,14 @@
 Options -Indexes
+
+# The DOS emulator (1.46 MB, about 0.5 MB compressed). This server compresses
+# only the file types on its own list, which .wasm is not on, so send it as one
+# that is. js-dos reads the raw bytes and does not look at the type.
+<FilesMatch "\.wasm$">
+ForceType text/javascript
+</FilesMatch>
+
+# The emulators and period software rarely change: let browsers keep them a week.
+<IfModule mod_headers.c>
+SetEnvIf Request_URI "/(js-dos|vice|software)/" keep_a_week
+Header set Cache-Control "public, max-age=604800" env=keep_a_week
+</IfModule>

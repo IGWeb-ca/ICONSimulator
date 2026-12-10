@@ -1751,6 +1751,7 @@ class ICONSimulator {
             this.loginState = 'loggedin';
             this.loginActive = false;
             this.programManager.showMenu();
+            EmulatorProgram.preload();
         } else {
             this.usernameInput = '';
             this.passwordInput = '';

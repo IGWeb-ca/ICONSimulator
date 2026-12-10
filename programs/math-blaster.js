@@ -48,7 +48,10 @@ class MathBlasterProgram extends EmulatorProgram {
                 machine: "cga",
                 memsize: 16,
                 autoexec: [
-                    "COLOR.BAT"
+                    // Math Blaster suggests drive A for its data disk: the
+                    // same files are there too, so Enter works.
+                    "mount a . -t floppy",
+                    "call COLOR.BAT"
                 ]
             },
             jsdos: {

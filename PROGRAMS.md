@@ -4,26 +4,29 @@ Every entry on the simulator's menu is a JavaScript class registered under a
 menu number. There are two kinds:
 
 - **Native programs** extend `Program` and draw directly on the simulated
-  640×480 ICON screen (Input Test, fgED, Offshore Fishing, Build-A-Bird).
+  640×480 ICON screen (Input Test, fgED, Build-A-Bird).
 - **Emulated programs** extend `EmulatorProgram` and run period software in
   js-dos (DOS) or VICE.js (Commodore 64) inside the ICON screen.
 
 ## Current menu
 
-| # | Program | Kind | File | Notes |
-|---|---------|------|------|-------|
-| 1 | Input Test | native | `programs/input-test.js` | Simulator utility |
-| 2 | Cross Country Canada | js-dos | `programs/crosscountry.js` | DOS version of a title also on the ICON |
-| 3 | Ernie's Big Splash | js-dos | `programs/ernies-big-splash.js` | DOS version of a title also on the ICON |
-| 4 | Lemonade Stand | js-dos | `programs/lemonade-stand.js` | DOS version of a title also on the ICON |
-| 5 | PC Logo 4.01.04 | js-dos | `programs/logo.js` | Stand-in for ICON Logo |
-| 6 | Fur Trader | js-dos | `programs/fur-trader.js` | 1978 BASIC game; *not* the lost ICON "Northwest Fur Trader". Its $0 fox price at Stadacona is a genuine bug in the original, kept deliberately |
-| 7 | MECC Expeditions | VICE (C64) | `programs/mecc-expeditions.js` | Period educational software, not an ICON title |
-| 8 | Math Blaster! | js-dos | `programs/math-blaster.js` | Period educational software |
-| 9 | Math Maze | js-dos | `programs/math-maze.js` | 1983 DOS PC-booter disk image. Surviving drawings show the lost ICON MathMaze had a different layout |
-| 10 | fgED | native | `programs/fged.js` | Reconstruction of a lost ICON program from surviving screenshots |
-| 11 | Offshore Fishing | native | `programs/offshore-fishing.js` | Reconstruction of a lost ICON program from printed screenshots and recollections; work in progress |
-| 16 | Build-A-Bird | native | `programs/build-a-bird.js` | Placeholder prototype; not yet a reconstruction |
+| # | Program | Marked as | File | Notes |
+|---|---------|-----------|------|-------|
+| 1 | Input Test | (none) | `programs/input-test.js` | Simulator utility |
+| 2 | Cross Country Canada | DOS | `programs/crosscountry.js` | Didatech, 1991. Probably never an ICON title: it is on neither of the two school disks icon-emu documents, so recollections of it on the ICON may be of MS-DOS computers |
+| 3 | Ernie's Big Splash | DOS | `programs/ernies-big-splash.js` | 1987. The DOS version was on a school's ICON 2 disk, run by the ICON's MS-DOS support (QDOS) |
+| 4 | Lemonade Stand | DOS | `programs/lemonade-stand.js` | A 1999 DOS port of the Apple II game. Recalled by ICON users; no ICON version is confirmed |
+| 5 | PC Logo 4.01.04 | DOS | `programs/logo.js` | Stand-in for the ICON's own Logo, which survives |
+| 6 | Fur Trader | DOS | `programs/fur-trader.js` | 1978 BASIC game; *not* the ICON's "Northwest Fur Trader". Its $0 fox price at Stadacona is a genuine bug in the original, kept deliberately |
+| 7 | MECC Expeditions | C64 | `programs/mecc-expeditions.js` | Period educational software, not an ICON title |
+| 8 | Math Blaster! | DOS | `programs/math-blaster.js` | Period educational software |
+| 9 | Math Maze | DOS | `programs/math-maze.js` | 1983 DesignWare PC-booter disk image. Not the ICON's Math Maze, a different game, which survives |
+| 10 | fgED | Re-Creation | `programs/fged.js` | Reconstruction of an ICON program from surviving screenshots |
+| 16 | Build-A-Bird | Placeholder | `programs/build-a-bird.js` | Placeholder prototype; not yet a reconstruction |
+
+Evidence about surviving ICON software comes from the
+[icon-emu](https://github.com/danifunker/icon-emu) project's notes (read December
+2026): `docs/REBUILD.md`, `docs/ADMIN.md` and `icon/mmcolour/README.md`.
 
 The menu is built automatically from whatever is registered, sorted by
 number and split into pages of 20 lines ((P)revious / (N)ext).
@@ -74,6 +77,16 @@ class MyProgram extends Program {
 
 window.ICON_PROGRAMS = window.ICON_PROGRAMS || {};
 window.ICON_PROGRAMS[12] = MyProgram;
+```
+
+The menu shows what a program is after its title: emulated programs are marked
+`(DOS)` or `(C64)` automatically. A native program that rebuilds a real ICON
+program should say so:
+
+```javascript
+static get menuKind() {
+    return 'Re-Creation';
+}
 ```
 
 A long title can use two or more menu lines instead of `menuTitle`:
@@ -170,12 +183,23 @@ class MyDosProgram extends EmulatorProgram {
 
 - `files` are fetched from `baseUrl` and placed on the DOS C: drive with the
   same relative paths.
+- `autoexec` runs as a batch file. Start a `.BAT` with `call`, or DOS never comes
+  back to the lines after it.
+- When the last `autoexec` line finishes, the simulator returns to the ICON menu
+  (not with a raw `dosboxConf`). It sees a marker that `buildDosboxConfig()`
+  prints; js-dos itself doesn't report that DOS has finished.
 - For an unusual setup, give `dosboxConf` as a complete raw `dosbox.conf`
   string instead of `dosbox` (see `programs/math-maze.js`, which boots a disk image).
 - For a Commodore 64 program, set `emulator: { type: "vice" }`, put the `.d64`
   in `files`, and pass VICE options in `vice` (see `programs/mecc-expeditions.js`).
 
 Ctrl+C leaves any emulated program; Esc also leaves VICE programs.
+
+### Loading
+
+The DOS emulator is fetched in the background after login
+(`EmulatorProgram.preload()`) and kept for the rest of the visit. While an
+emulator is still downloading, the ICON screen shows how much has arrived.
 
 ### Where emulator files are loaded from
 

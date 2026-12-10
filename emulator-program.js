@@ -1,3 +1,7 @@
+// Printed by DOS after a program ends, as the last line of its autoexec. js-dos
+// doesn't report that DOS has finished, so EmulatorProgram watches for this.
+const DOS_FINISHED = "~ICON-DOS-FINISHED~";
+
 class EmulatorProgram extends Program {
     constructor(simulator) {
         super(simulator);
@@ -81,6 +85,11 @@ class EmulatorProgram extends Program {
         }
 
         return config;
+    }
+
+    // Shown after the title on the menu.
+    static get menuKind() {
+        return this.emulatorConfig.emulator?.type === "vice" ? "C64" : "DOS";
     }
 
     getEmulatorTitle() {
@@ -173,13 +182,20 @@ class EmulatorProgram extends Program {
                 );
             }
 
-            await this.loadEmulatorsRuntime();
+            this.createEmulatorCanvas();
+            this.showEmulatorStatus(
+                `Loading ${title}...`
+            );
+
+            // The emulator may already be here: see preload().
+            await EmulatorProgram.loadDosRuntime((bytes) => {
+                this.showDownload("DOS emulator", bytes);
+            });
 
             if (this.stopped) {
                 return;
             }
 
-            this.createEmulatorCanvas();
             this.showEmulatorStatus(
                 `Loading ${title}...`
             );
@@ -317,42 +333,112 @@ class EmulatorProgram extends Program {
      * ------------------------------------------------------------------------
      */
 
-    async loadEmulatorsRuntime() {
-        if (!window.emulators) {
-            await new Promise((resolve, reject) => {
-                const script =
-                    document.createElement("script");
+    /*
+     * Download and compile the DOS emulator. It is shared by every DOS program
+     * and needed only once per visit; a failed download is tried again at the
+     * next launch. onProgress is told how many bytes have arrived.
+     */
+    static loadDosRuntime(onProgress = null) {
+        EmulatorProgram.dosRuntimeProgress = onProgress;
 
-                script.src =
-                    this.constructor.EMULATORS_SCRIPT;
+        EmulatorProgram.dosRuntime ??=
+            EmulatorProgram.fetchDosRuntime().catch((error) => {
+                EmulatorProgram.dosRuntime = null;
 
-                script.onload = () => {
-                    resolve();
-                };
+                // js-dos remembers the failure too, in both of these places.
+                if (window.emulators) {
+                    emulators.wasmModulesPromise = undefined;
+                }
+                window.compiled = undefined;
+                document.querySelector("script[data-js-dos]")?.remove();
+                window.emulators = undefined;
 
-                script.onerror = () => {
-                    reject(
-                        new Error(
-                            "Unable to load js-dos emulators runtime."
-                        )
-                    );
-                };
-
-                document.head.appendChild(script);
+                throw error;
             });
-        }
 
-        emulators.pathPrefix =
-            this.constructor.EMULATORS_PATH;
+        return EmulatorProgram.dosRuntime;
+    }
+
+    // Fetch the DOS emulator ahead of time, so the first DOS program starts
+    // sooner. Skipped when the browser asks sites to save data.
+    static preload() {
+        if (navigator.connection?.saveData) return;
+        EmulatorProgram.loadDosRuntime().catch((error) => {
+            console.warn("[ICON Emulator] Preload failed:", error);
+        });
+    }
+
+    static async fetchDosRuntime() {
+        await new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.dataset.jsDos = "";
+            script.src = EmulatorProgram.EMULATORS_SCRIPT;
+            script.onload = resolve;
+            script.onerror = () => {
+                reject(new Error("Unable to load js-dos emulators runtime."));
+            };
+            document.head.appendChild(script);
+        });
+
+        emulators.pathPrefix = EmulatorProgram.EMULATORS_PATH;
+
+        // js-dos downloads its .wasm with XMLHttpRequest and has no progress
+        // callback, so listen in on that one request.
+        const originalOpen = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+            if (/wdosbox\.wasm$/.test(url)) {
+                this.addEventListener("progress", (event) => {
+                    EmulatorProgram.dosRuntimeProgress?.(event.loaded);
+                });
+            }
+            return originalOpen.call(this, method, url, ...rest);
+        };
+
+        try {
+            const modules = await emulators.wasmModules();
+            await modules.dosbox();
+        } finally {
+            XMLHttpRequest.prototype.open = originalOpen;
+        }
 
         console.log(
             "[ICON Emulator] js-dos runtime:",
             emulators.version || "loaded"
         );
+    }
 
-        console.log(
-            "[ICON Emulator] Emulator path:",
-            emulators.pathPrefix
+    // Download a file, reporting the bytes received so far.
+    static async download(url, onProgress) {
+        const response = await fetch(url);
+
+        if (!response.ok) {
+            throw new Error(
+                `Unable to load ${url} ` +
+                `(${response.status} ${response.statusText}).`
+            );
+        }
+
+        const reader = response.body.getReader();
+        const chunks = [];
+        let bytes = 0;
+
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value);
+            bytes += value.length;
+            onProgress(bytes);
+        }
+
+        return new Blob(chunks, { type: "text/javascript" });
+    }
+
+    showDownload(what, bytes) {
+        if (this.stopped) return;
+
+        this.showEmulatorStatus(
+            `Loading ${this.getEmulatorTitle()}... ` +
+            `(${what}: ${Math.round(bytes / 1024)} KB)`
         );
     }
 
@@ -541,6 +627,8 @@ class EmulatorProgram extends Program {
 			for (const line of dosbox.autoexec) {
 				lines.push(String(line));
 			}
+
+			lines.push(`@echo ${DOS_FINISHED}`);
 		}
 
         return lines.join("\n");
@@ -967,6 +1055,17 @@ class EmulatorProgram extends Program {
             ? EmulatorProgram.resolveAsset(vice.script, "runtimeBase")
             : this.constructor.VICE_SCRIPT;
 
+        const runtime = await EmulatorProgram.download(
+            scriptUrl,
+            (bytes) => this.showDownload("C64 emulator", bytes)
+        );
+
+        if (this.stopped) {
+            return;
+        }
+
+        const runtimeUrl = URL.createObjectURL(runtime);
+
         const args =
             this.buildViceArguments(
                 config,
@@ -1072,10 +1171,12 @@ class EmulatorProgram extends Program {
             const script =
                 doc.createElement("script");
 
-            script.src = scriptUrl;
+            script.src = runtimeUrl;
             script.async = false;
 
             script.onload = () => {
+                URL.revokeObjectURL(runtimeUrl);
+
                 if (
                     win.Module &&
                     win.Module.calledRun &&
@@ -1088,6 +1189,8 @@ class EmulatorProgram extends Program {
             };
 
             script.onerror = () => {
+                URL.revokeObjectURL(runtimeUrl);
+
                 finishReject(
                     new Error(
                         `Unable to load VICE.js runtime from ${scriptUrl}.`
@@ -1322,19 +1425,32 @@ class EmulatorProgram extends Program {
             }
         );
 
-        if (
-            typeof this.ci.listenStdout ===
-            "function"
-        ) {
-            this.ci.listenStdout(
-                (text) => {
-                    console.log(
-                        `[ICON Emulator]`,
-                        text
-                    );
+        events.onStdout(
+            (text) => {
+                console.log(
+                    `[ICON Emulator]`,
+                    text
+                );
+
+                if (text.includes(DOS_FINISHED)) {
+                    this.handleDosFinished();
                 }
-            );
-        }
+            }
+        );
+    }
+
+    // The DOS program has ended: go back to the ICON menu rather than leaving
+    // the user at a DOS prompt.
+    handleDosFinished() {
+        // Not from inside js-dos's own callback.
+        setTimeout(() => {
+            if (
+                !this.stopped &&
+                this.simulator.programManager.currentProgram === this
+            ) {
+                this.simulator.programManager.stop();
+            }
+        }, 0);
     }
 
     handleEmulatorExit() {
