@@ -44,8 +44,9 @@ event then goes to the running program, the login screen, or the menu.
 - **CEMCORP CUR LOCK** is off at power-on. While lit, keypad 1, 2, 3, 5, 0 and
   . send ←, ↓, →, ↑, Insert and Delete; while unlit they send digits. Click
   the on-screen CUR LOCK key or press a real Scroll Lock to toggle it (the
-  CEMCORP keyboard has no Num Lock, so a real Num Lock does nothing). All lock
-  lights are dark while the machine is off.
+  CEMCORP keyboard has no Num Lock, so a real Num Lock does nothing). A real
+  keyboard's numeric keypad follows CUR LOCK too, whatever the PC's own Num
+  Lock state. All lock lights are dark while the machine is off.
 - **CEMCORP É, Ç, «»** type é, ç and «. **HOME CLR** sends Home.
 
 ## Key identity

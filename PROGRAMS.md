@@ -133,7 +133,10 @@ On the CEMCORP keyboard, CUR LOCK (off at power-on) makes the dual-legend
 keypad keys send `ArrowLeft` / `ArrowDown` / `ArrowRight` / `ArrowUp` /
 `Insert` / `Delete` instead of `1` / `2` / `3` / `5` / `0` / `.`. It is
 toggled by the on-screen CUR LOCK key or a real Scroll Lock key; the CEMCORP
-keyboard has no Num Lock, so a real Num Lock key does nothing there.
+keyboard has no Num Lock, so a real Num Lock key does nothing there. Real
+keypad keys follow CUR LOCK as well: on CEMCORP the simulator identifies them
+by `event.code` and rebuilds the event (with `physicalKey` set), ignoring the
+PC's Num Lock state. On ICON 2 real keypad keys pass through unchanged.
 
 ## Emulated program template
 

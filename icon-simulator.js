@@ -1,5 +1,13 @@
 // Menu state// ICON 2 Simulator - Accurate Recreation
 // Based on real Unisys ICON 2 hardware photos
+
+// CEMCORP keypad keys that carry a cursor legend, and what they send while
+// CUR LOCK is lit (on-screen clicks and real keypad keys alike).
+const CEMCORP_CURSOR_KEYS = {
+    Numpad1: 'ArrowLeft', Numpad2: 'ArrowDown', Numpad3: 'ArrowRight',
+    Numpad5: 'ArrowUp', Numpad0: 'Insert', NumpadDecimal: 'Delete'
+};
+
 class ICONSimulator {
     constructor() {
         this.canvas = document.getElementById('icon-screen');
@@ -32,6 +40,9 @@ class ICONSimulator {
         // (1/2/3/5/0/. carrying arrows, INS and DEL) send their cursor
         // functions; when unlit they send digits. Off at power-on (Rob).
         this.curLock = false;
+        // Real keypad keys held down on CEMCORP, and what each was sent as,
+        // so its release matches even if CUR LOCK changed meanwhile.
+        this.keypadDownAs = new Map();
 
         // Modifiers for on-screen typing (see "Modifier keys" below).
         this.physicalModifiers = { shiftKey: false, ctrlKey: false, altKey: false };
@@ -1239,6 +1250,7 @@ class ICONSimulator {
         window.addEventListener('keydown', (e) => {
             this.releaseControlFocus(e);
             this.handleKeyDown(e);
+            e = this.cemcorpKeypadEvent(e, false);
             e = this.composeAccent(e);
             if (this.programManager && this.programManager.isRunning()) {
                 this.programManager.handleInput(e);
@@ -1260,6 +1272,7 @@ class ICONSimulator {
         
         window.addEventListener('keyup', (e) => {
             this.handleKeyUp(e);
+            e = this.cemcorpKeypadEvent(e, true);
             if (this.programManager && this.programManager.isRunning()) {
                 this.programManager.handleRelease(e);
             }
@@ -1533,12 +1546,8 @@ class ICONSimulator {
     // CUR LOCK is lit; physicalKey keeps the key that was actually pressed.
     makeSyntheticKeyEvent(keyValue) {
         let effective = keyValue;
-        if (this.bootStyle === 'text' && this.curLock) {
-            const cursorKeys = {
-                Numpad1: 'ArrowLeft', Numpad2: 'ArrowDown', Numpad3: 'ArrowRight',
-                Numpad5: 'ArrowUp', Numpad0: 'Insert', NumpadDecimal: 'Delete'
-            };
-            if (cursorKeys[keyValue]) effective = cursorKeys[keyValue];
+        if (this.bootStyle === 'text' && this.curLock && CEMCORP_CURSOR_KEYS[keyValue]) {
+            effective = CEMCORP_CURSOR_KEYS[keyValue];
         }
         const modifiers = this.currentModifiers();
         let key = this.mapKeyValueToKey(effective);
@@ -1555,6 +1564,39 @@ class ICONSimulator {
             metaKey: false,
             preventDefault: () => {},
             stopPropagation: () => {}
+        };
+    }
+
+    // A real keypad key on the CEMCORP keyboard, rebuilt the way the
+    // on-screen key sends it. That keyboard has no Num Lock, so the PC's own
+    // Num Lock state (which only changes event.key) is ignored: the key is
+    // identified by event.code, and sends its cursor function while CUR LOCK
+    // is lit (dual-legend keys only), otherwise its digit or point.
+    // ICON 2, and every other key, pass through unchanged.
+    cemcorpKeypadEvent(e, release) {
+        if (this.bootStyle !== 'text' || !/^Numpad([0-9]|Decimal)$/.test(e.code)) return e;
+        const t = e.target;
+        if (t && t.matches && t.matches('textarea, [contenteditable], input:not([type="range"]):not([type="checkbox"])')) {
+            return e;  // typing into a control panel field
+        }
+        let effective;
+        if (release) {
+            effective = this.keypadDownAs.get(e.code) || e.code;
+            this.keypadDownAs.delete(e.code);
+        } else {
+            effective = (this.curLock && CEMCORP_CURSOR_KEYS[e.code]) || e.code;
+            this.keypadDownAs.set(e.code, effective);
+        }
+        // Also stops the browser's keypress, so VICE never gets the PC's character.
+        e.preventDefault();
+        return {
+            key: this.mapKeyValueToKey(effective),
+            code: this.mapKeyValueToCode(effective),
+            physicalKey: e.code,
+            shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey,
+            repeat: e.repeat,
+            preventDefault: () => e.preventDefault(),
+            stopPropagation: () => e.stopPropagation()
         };
     }
 
