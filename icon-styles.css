@@ -1177,6 +1177,13 @@ html:-webkit-full-screen body {
     border-color: rgba(0, 0, 0, 0.5);
 }
 
+/* Lies over the trackball in a keyboard photo, so that it can be dragged. */
+.photo-trackball {
+    position: absolute;
+    border-radius: 50%;
+    cursor: move;
+}
+
 /* Lock indicator lights on the ICON 2 photo keyboard. Each sits centred on
    the LED dot printed in the photo; unlit, the photo's own grey dot shows. */
 .photo-keyboard-leds {

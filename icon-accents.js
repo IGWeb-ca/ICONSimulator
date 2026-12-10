@@ -67,6 +67,10 @@ const ICON_DEAD_KEYS = {
     // ^ on top, \u00A8 below). Which glyph is the unshifted one is an assumption that
     // follows the ICON 2 convention of the lower glyph being unshifted.
     CircumflexDiaeresis: { unshifted: 'diaeresis', shifted: 'circumflex' },
+    // CEMCORP keyboard: the 00DF / grave key beside Enter. Shift types 00DF, which is not
+    // an accent. That the grave is a dead key is an assumption: the keyboard has
+    // no other way to type 00E0, 00E8 and 00F9.
+    GraveEszett: { unshifted: 'grave', shifted: null },
 };
 
 class IconAccentComposer {

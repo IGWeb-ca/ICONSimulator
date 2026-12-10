@@ -90,7 +90,7 @@ const CEMCORP_KEY_LAYOUT = [
         {label:'Ctrl', match:'ControlLeft', units:1.5}, {label:'A', match:'a'}, {label:'S', match:'s'},
         {label:'D', match:'d'}, {label:'F', match:'f'}, {label:'G', match:'g'}, {label:'H', match:'h'},
         {label:'J', match:'j'}, {label:'K', match:'k'}, {label:'L', match:'l'}, {label:';', match:';'},
-        {label:"'", match:"'"}, {label:'Enter', match:'Enter', units:1.5}, {label:'\\', match:'\\'},
+        {label:"'", match:"'"}, {label:'Enter', match:'Enter', units:1.5}, {label:'ß', match:'GraveEszett'},
         {label:'Cur', match:'NumLock'}, {label:'4', match:'Numpad4'}, {label:'5', match:'Numpad5'},
         {label:'6', match:'Numpad6'}, {label:',', match:'NumpadComma'},
     ],

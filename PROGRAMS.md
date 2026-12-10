@@ -127,6 +127,7 @@ Keys with no PC equivalent use these names:
 | Help, Rubout, Reset | `Help`, `Rubout`, `Reset` |
 | CEMCORP É / Ç / «» | `é` / `ç` / `«` |
 | CEMCORP ^¨ | `Dead` |
+| CEMCORP ß/grave | `Dead` (grave accent); `ß` with Shift |
 | CEMCORP HOME CLR | `Home` |
 
 On the CEMCORP keyboard, CUR LOCK (off at power-on) makes the dual-legend

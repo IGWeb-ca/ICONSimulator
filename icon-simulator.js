@@ -82,7 +82,7 @@ class ICONSimulator {
             this.accentComposer.onChange = (letter, tag) => this.updateDeadKeyIndicator(tag);
         }
         
-        // Trackball state, shared by the two keyboards' trackballs: "ball" is
+        // Trackball state, shared by all the keyboards' trackballs: "ball" is
         // the one last dragged.
         this.trackballState = {
             ball: null,
@@ -655,7 +655,7 @@ class ICONSimulator {
         [48.916, 54.433, 3.922, 5.773, ';'],
         [52.838, 54.433, 3.922, 5.773, "'"],
         [56.760, 54.433, 6.502, 5.773, 'Enter'],
-        [63.261, 54.433, 3.818, 5.773, '\\'],  // \u00DF / \\
+        [63.261, 54.433, 3.818, 5.773, 'GraveEszett'],  // \u00DF / grave accent
         [67.079, 54.433, 3.612, 5.773, 'NumLock'],  // CUR LOCK
         [72.549, 54.433, 4.128, 5.773, 'Numpad4'],
         [76.677, 54.433, 3.715, 5.773, 'Numpad5'],
@@ -1316,7 +1316,9 @@ class ICONSimulator {
 			// CUR LOCK keypad: the dual-legend keys carry the cursor functions.
 			ArrowLeft: 'Numpad1', ArrowDown: 'Numpad2', ArrowRight: 'Numpad3',
 			ArrowUp: 'Numpad5', Insert: 'Numpad0', Delete: 'NumpadDecimal',
-			Home: 'HomeClr', IntlBackslash: 'IntlBackslash',
+			Home: 'HomeClr',
+			// Both PC backslash keys are the one \ key, on the bottom row.
+			Backslash: 'IntlBackslash', IntlBackslash: 'IntlBackslash',
 			AltLeft: '', AltRight: '', ScrollLock: 'NumLock', PrintScreen: '',  // Scroll Lock = CUR LOCK
 			NumLock: '',  // no Num Lock on the CEMCORP keyboard
 			End: '', PageUp: '', PageDown: ''
@@ -1393,7 +1395,7 @@ class ICONSimulator {
             this.handleTrackballClick(keyValue === 'ActionL' ? 'left' : 'right');
         }
         if (this.accentComposer) {
-            if (ICON_DEAD_KEYS[keyValue]) {
+            if (syntheticEvent.key === 'Dead') {
                 // Dead key: arm the pending accent. The event still flows on as key 'Dead' so
                 // programs (e.g. Input Test) can show it; login and menu ignore it.
                 this.accentComposer.pressDeadKey(keyValue, !!syntheticEvent.shiftKey);
@@ -1467,14 +1469,11 @@ class ICONSimulator {
         const common = {
             '`': '~', '1': '!', '2': '@', '3': '#', '4': '$', '5': '%', '6': '^',
             '7': '&', '8': '*', '9': '(', '0': ')', '-': '_', '=': '+',
-            '[': '{', ']': '}', ';': ':', "'": '"', ',': '<', '.': '>', '/': '?'
+            '[': '{', ']': '}', '\\': '|', ';': ':', "'": '"', ',': '<', '.': '>', '/': '?'
         };
-        const icon2 = { '\\': '|' };
-        const cemcorp = { '\\': '\u00DF', IntlBackslash: '\u00A6', GuillemetsAngled: '\u00BB' };
-        const specific = this.bootStyle === 'text' ? cemcorp : icon2;
-        if (dataKey in specific) return specific[dataKey];
-        if (dataKey in common) return common[dataKey];
-        return key;
+        // The CEMCORP \ keycap shows the pipe as a broken bar, as was usual then.
+        const cemcorp = { IntlBackslash: '|', GraveEszett: '\u00DF', GuillemetsAngled: '\u00BB' };
+        return common[dataKey] || cemcorp[dataKey] || key;
     }
     
     // Build the event object an on-screen key click delivers. On the CEMCORP
@@ -1487,7 +1486,9 @@ class ICONSimulator {
         }
         const modifiers = this.currentModifiers();
         let key = this.mapKeyValueToKey(effective);
-        if (effective === keyValue && key !== 'Dead') {
+        if (this.isDeadKey(keyValue, modifiers.shiftKey)) {
+            key = 'Dead';
+        } else if (effective === keyValue) {
             key = this.applyShift(keyValue, key, modifiers.shiftKey);
         }
         return {
@@ -1532,19 +1533,24 @@ class ICONSimulator {
         };
     }
 
+    // Does this key, with or without Shift, arm an accent for the next letter?
+    isDeadKey(keyValue, shift) {
+        const accents = this.accentComposer && ICON_DEAD_KEYS[keyValue];
+        return !!accents && !!(shift ? accents.shifted : accents.unshifted);
+    }
+
     // The event.key for a data-key name; names not listed are already key names.
     mapKeyValueToKey(keyValue) {
         const keyMap = {
             // CEMCORP-specific keys
             'HomeClr': 'Home', 'EAcute': 'é', 'CCedilla': 'ç',
-            'GuillemetsAngled': '«', 'NumpadComma': ',', 'IntlBackslash': '\\',
+            'GuillemetsAngled': '«', 'NumpadComma': ',', 'IntlBackslash': '\\', 'GraveEszett': '`',
             'Space': ' ', 'NumpadEnter': 'Enter',
             'ShiftLeft': 'Shift', 'ShiftRight': 'Shift',
             'ControlLeft': 'Control', 'AltLeft': 'Alt',
             'NumpadDecimal': '.', 'NumpadAdd': '+', 'NumpadSubtract': '-',
             'NumpadMultiply': '*', 'NumpadDivide': '/'
         };
-        if (this.accentComposer && ICON_DEAD_KEYS[keyValue]) return 'Dead';
         if (keyMap[keyValue]) return keyMap[keyValue];
         const digit = /^Numpad([0-9])$/.exec(keyValue);
         return digit ? digit[1] : keyValue;
@@ -1643,9 +1649,10 @@ class ICONSimulator {
             this.trackballState.velocityX = 0;
             this.trackballState.velocityY = 0;
         };
-        for (const id of ['trackball', 'cemcorp-trackball']) {
-            document.getElementById(id).addEventListener('mousedown', startDrag);
-        }
+        // The drawn balls, and the areas over the balls in the keyboard photos.
+        document.querySelectorAll('.trackball-ball, .photo-trackball').forEach(ball => {
+            ball.addEventListener('mousedown', startDrag);
+        });
         window.addEventListener('mousemove', (e) => {
             if (this.trackballState.isDragging) {
                 const deltaX = e.clientX - this.trackballState.startX;

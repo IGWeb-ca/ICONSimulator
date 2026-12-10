@@ -33,14 +33,16 @@ event then goes to the running program, the login screen, or the menu.
   clicking a key, or click an on-screen Shift, Ctrl or Alt key: it latches
   (stays lit) and applies to the next key clicked or typed, then releases.
   Clicking it again cancels it. Shifted characters follow each keyboard's
-  keycap legends (on the CEMCORP, Shift gives ß on the \\ key, ¦ on the
-  bottom-row backslash key and » on the «» key). Caps Lock capitalises
+  keycap legends (on the CEMCORP, Shift gives ß on the grave
+  accent key, | on the backslash key, whose keycap shows a broken bar, and »
+  on the «» key). Caps Lock capitalises
   letters, including É and Ç. Emulated programs receive the modifier press
   and release too, so DOS and C64 software see it held.
-- **ICON 2 accent keys** (the six grey keys) and the **CEMCORP ^¨ key** are
-  dead keys: the key lights up, and the next letter typed arrives accented
-  (see `icon-accents.js`). With Shift, a dead key gives the upper accent on
-  its keycap.
+- **ICON 2 accent keys** (the six grey keys) and the **CEMCORP ^¨ key** and
+  **ß/grave key** are dead keys: the key lights up, and the next letter
+  typed arrives accented (see `icon-accents.js`). With Shift, a dead key gives
+  the upper accent on its keycap (on the ß/grave key, ß itself).
+- **Trackballs** can be dragged on every keyboard, drawn or photo.
 - **CEMCORP CUR LOCK** is off at power-on. While lit, keypad 1, 2, 3, 5, 0 and
   . send ←, ↓, →, ↑, Insert and Delete; while unlit they send digits. Click
   the on-screen CUR LOCK key or press a real Scroll Lock to toggle it (the
@@ -56,8 +58,9 @@ event then goes to the running program, the login screen, or the menu.
 Each key's `data-key` name is its identity throughout the simulator. A real
 keystroke is matched to an on-screen key by its physical position
 (`event.code`) through `dataKeyForCode()`, so the keypad 1 and the main 1,
-or the two Shift keys, are never confused. On the CEMCORP keyboard the two
-backslash keys are `\` (beside Enter) and `IntlBackslash` (bottom row).
+or the two Shift keys, are never confused. On the CEMCORP keyboard the
+backslash key (bottom row) is `IntlBackslash`, lit by either PC backslash key,
+and the ß/grave key beside Enter is `GraveEszett`.
 
 In Input Test, clicking a key drawn on the ICON screen presses that key too:
 it lights on the screen and on the simulated keyboard.
