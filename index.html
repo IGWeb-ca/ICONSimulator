@@ -686,18 +686,20 @@
     function draw() {
         ctx.fillStyle = '#000';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        font.drawText16x16(title, centre16(title), 36, white);
-        font.drawText8x16(lines[0], centre8(lines[0]), 84, cyan);
-        font.drawText8x16(lines[1], centre8(lines[1]), 104, cyan);
+        font.drawText40(title, centre16(title), 34, white);
+        font.drawText80(lines[0], centre8(lines[0]), 82, cyan);
+        font.drawText80(lines[1], centre8(lines[1]), 102, cyan);
         const promptX = centre8(prompt + '        ');
-        font.drawText8x16(prompt, promptX, 148, cyan);
+        font.drawText80(prompt, promptX, 146, cyan);
         if (cursorOn) {
             ctx.fillStyle = cyan;
-            ctx.fillRect(promptX + prompt.length * 8, 150, 8, 14);
+            ctx.fillRect(promptX + prompt.length * 8, 146, 8, TEXT_CELL_HEIGHT);
         }
     }
 
     draw();
+    // Redraw in the ICON's own font once it loads; otherwise the built-in one stays.
+    font.loadIconFonts().then(draw, function () {});
     const reduceMotion = window.matchMedia &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!reduceMotion) {

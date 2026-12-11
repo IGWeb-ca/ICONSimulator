@@ -1,6 +1,5 @@
-// Extended IBM PC-style bitmap font for ICON 2 simulator
-// 8x16 font for 80-column mode, 16x16 for 40-column mode
-// Now includes full ASCII + box drawing characters
+// Bitmap text for the simulator: the ICON's own fonts, a built-in 8x16 fallback,
+// and the optional IBM VGA font
 
 // CP437 (the layout of the IBM VGA ROM) -> Unicode. The ROM is indexed by CP437 code,
 // but JS strings are Unicode: 'é' (U+00E9) must read ROM index 0x82, not 0xE9 (which is 'Θ').
@@ -44,26 +43,56 @@ CP437_TO_UNICODE.forEach((cp, code) => {
 	if (cp >= 0x80) UNICODE_TO_CP437.set(String.fromCharCode(cp), code);
 });
 
+// The ICON's own fonts, copied unchanged from /fonts on an ICON hard disk (QNX 2).
+// The repository doesn't include them; without them the built-in font is used.
+const ICON_FONT_FILES = {
+	normal: 'fonts/icon-standard.bin',		// 'standard': 80 columns
+	wide: 'fonts/icon-standard-dbl.bin',	// 'standard.dbl': 40 columns
+	extra: 'fonts/icon-dos-french.bin'		// 'dos_french': arrows, box drawing, more accents
+};
+
+// 'standard' is ASCII from 0x20 to 0x7E, then these from 0xA1 ('?' marks an unused code).
+const ICON_STANDARD_A1 =
+	'`ÀÈÙàèù´?Éé^ÂÊÎ' +
+	'ÔÛâêîôû¨ËÏÜëïü¸ç' +
+	'?Ç»«×÷ß';
+
+// 'dos_french' is code page 850: 0x01-0x1F as in CP437 above, ASCII, then these from 0x80.
+const CP850_HIGH =
+	'ÇüéâäàåçêëèïîìÄÅ' +
+	'ÉæÆôöòûùÿÖÜø£Ø×ƒ' +
+	'áíóúñÑªº¿®¬½¼¡«»' +
+	'░▒▓│┤ÁÂÀ©╣║╗╝¢¥┐' +
+	'└┴┬├─┼ãÃ╚╔╩╦╠═╬¤' +
+	'ðÐÊËÈıÍÎÏ┘┌█▄¦Ì▀' +
+	'ÓßÔÒõÕµþÞÚÛÙýÝ¯´' +
+	'-±‗¾¶§÷¸°¨·¹³²■ ';
+
+// Text is drawn in cells 20 pixels high, 8 wide (80 columns) or 16 wide (40 columns).
+// The ICON's screen was 640x240 with 10-line characters, so 24 lines of text; on this
+// 640x480 canvas each of its lines is drawn twice.
+const TEXT_CELL_HEIGHT = 20;
+
 class BitmapFont {
-    constructor(ctx) {
+    // Pass another BitmapFont to share its fonts and follow its current selection.
+    constructor(ctx, shared = null) {
         this.ctx = ctx;
-        
-        // IBM PC VGA 8x16 character bitmaps (full ASCII + box drawing)
-        // Built-in fonts
-		this.fonts = {
-			icon: this.initFont8x16(),
+
+		this.fonts = shared ? shared.fonts : {
+			icon: this.initFont8x16(),	// built-in 8x16 font, used where iconDisk has no glyph
+			iconDisk: null,				// the ICON's own fonts, once loaded
 			'ibm-vga': null
 		};
 
-		// Current active font
-		this.activeFont = "icon";
+		// Current active font: 'icon' or 'ibm-vga'
+		this.activeFont = shared ? shared.activeFont : 'icon';
     }
-	
+
 	getCurrentFont() {
 		return this.fonts[this.activeFont];
 	}
 
-	// Unicode-aware glyph lookup (see CP437_TO_UNICODE above).
+	// Unicode-aware lookup in the 8x16 fonts (see CP437_TO_UNICODE above).
 	//  - ibm-vga active: characters >= U+0080 are translated Unicode -> CP437 and read from the
 	//    ROM; a character with no CP437 equivalent draws nothing rather than a wrong glyph.
 	//  - icon active: use the hand-drawn glyph if there is one, otherwise fall back to the ROM
@@ -89,12 +118,75 @@ class BitmapFont {
 		return undefined;
 	}
 
+	// How to draw a character: its rows (leftmost pixel in the highest of `cols` bits),
+	// the size of each font pixel on the canvas, and the blank space above it in the cell.
+	getCell(char, wide) {
+		const disk = this.activeFont === 'icon' && this.fonts.iconDisk;
+		if (disk) {
+			if (wide && disk.wide.has(char)) {
+				return { rows: disk.wide.get(char), cols: 16, pixelW: 1, pixelH: 2, top: 0 };
+			}
+			const rows = disk.normal.get(char) || disk.extra.get(char);
+			if (rows) return { rows, cols: 8, pixelW: wide ? 2 : 1, pixelH: 2, top: 0 };
+		}
+		const rows = this.getGlyph(char);
+		return rows && { rows, cols: 8, pixelW: wide ? 2 : 1, pixelH: 1, top: 2 };
+	}
+
 	setFont(name) {
 		if (this.fonts[name]) {
 			this.activeFont = name;
 		}
 	}
-    
+
+	// Read an ICON font file: a 32-byte header, then 256 characters of 10 rows, bottom
+	// row first, one or two bytes per row with the leftmost pixel in the lowest bit.
+	// `codes` lists [character, code] pairs.
+	static parseIconFont(arrayBuffer, bytesPerRow, codes) {
+		const bytes = new Uint8Array(arrayBuffer);
+		const size = 10 * bytesPerRow;
+		if (bytes.length !== 32 + 256 * size) throw new Error('Not an ICON font file.');
+		const glyphs = new Map();
+		for (const [char, code] of codes) {
+			const rows = [];
+			for (let row = 9; row >= 0; row--) {
+				let bits = 0;
+				for (let col = 0; col < bytesPerRow * 8; col++) {
+					const byte = bytes[32 + code * size + row * bytesPerRow + (col >> 3)];
+					bits = bits << 1 | (byte >> (col & 7) & 1);
+				}
+				rows.push(bits);
+			}
+			glyphs.set(char, rows);
+		}
+		return glyphs;
+	}
+
+	async loadIconFonts() {
+		const load = async (name) => {
+			const response = await fetch(ICON_FONT_FILES[name]);
+			if (!response.ok) throw new Error(`Unable to load ${ICON_FONT_FILES[name]}.`);
+			return response.arrayBuffer();
+		};
+		const [normal, wide, extra] = await Promise.all(['normal', 'wide', 'extra'].map(load));
+
+		const ascii = [];
+		for (let code = 0x20; code < 0x7F; code++) ascii.push([String.fromCharCode(code), code]);
+		// Keep the first code for a character, so ASCII wins over the accent codes.
+		const table = (text, first) => [...text]
+			.map((char, i) => [char, first + i])
+			.filter(([char]) => char !== '?' && char.charCodeAt(0) >= 0x80);
+		const standard = [...ascii, ...table(ICON_STANDARD_A1, 0xA1)];
+		const symbols = CP437_TO_UNICODE.slice(1, 0x20)
+			.map((cp, i) => [String.fromCharCode(cp), i + 1]);
+
+		this.fonts.iconDisk = {
+			normal: BitmapFont.parseIconFont(normal, 1, standard),
+			wide: BitmapFont.parseIconFont(wide, 2, standard),
+			extra: BitmapFont.parseIconFont(extra, 1, [...symbols, ...table(CP850_HIGH, 0x80)])
+		};
+	}
+
     initFont8x16() {
         const chars = {};
         
@@ -416,45 +508,46 @@ class BitmapFont {
 		this.loadIBMROM(buffer);
 	}
     
-    // Draw one 8x16 glyph at x,y, each pixel `scale` wide. Returns the width
-    // even if the character has no glyph. Neighbouring pixels in a row are
-    // drawn as one rectangle; at fractional positions they are drawn singly,
-    // because the canvas blends the edges of each rectangle.
-    drawGlyph(char, x, y, color, scale) {
-        const width = 8 * scale;
-        const bitmap = this.getGlyph(char);
-        if (!bitmap) return width;
-        
+    // Draw one character with the top left of its cell at x,y. Returns the
+    // cell's width even if the character has no glyph. Neighbouring pixels in
+    // a row are drawn as one rectangle; at fractional positions they are drawn
+    // singly, because the canvas blends the edges of each rectangle.
+    drawGlyph(char, x, y, color, wide) {
+        const width = wide ? 16 : 8;
+        const cell = this.getCell(char, wide);
+        if (!cell) return width;
+
+        const { rows, cols, pixelW, pixelH, top } = cell;
         const joinPixels = Number.isInteger(x) && Number.isInteger(y);
         this.ctx.fillStyle = color;
-        for (let row = 0; row < 16; row++) {
-            const bits = bitmap[row];
+        rows.forEach((bits, row) => {
+            const isSet = (col) => bits >> (cols - 1 - col) & 1;
             let col = 0;
-            while (col < 8) {
-                if (!(bits & (0x80 >> col))) { col++; continue; }
+            while (col < cols) {
+                if (!isSet(col)) { col++; continue; }
                 let end = col + 1;
-                while (joinPixels && end < 8 && (bits & (0x80 >> end))) end++;
-                this.ctx.fillRect(x + col * scale, y + row, (end - col) * scale, 1);
+                while (joinPixels && end < cols && isSet(end)) end++;
+                this.ctx.fillRect(x + col * pixelW, y + top + row * pixelH, (end - col) * pixelW, pixelH);
                 col = end;
             }
-        }
+        });
         return width;
     }
-    
-    drawGlyphs(text, x, y, color, scale) {
+
+    drawGlyphs(text, x, y, color, wide) {
         for (let i = 0; i < text.length; i++) {
-            x += this.drawGlyph(text[i], x, y, color, scale);
+            x += this.drawGlyph(text[i], x, y, color, wide);
         }
     }
-    
-    // Draw a string at x,y using the 8x16 font (80-column mode)
-    drawText8x16(text, x, y, color = '#FFFFFF') {
-        this.drawGlyphs(text, x, y, color, 1);
+
+    // Draw a string at x,y in 8x20 cells (80 columns)
+    drawText80(text, x, y, color = '#FFFFFF') {
+        this.drawGlyphs(text, x, y, color, false);
     }
-    
-    // Draw a string in double-width characters (40-column mode)
-    drawText16x16(text, x, y, color = '#FFFFFF') {
-        this.drawGlyphs(text, x, y, color, 2);
+
+    // Draw a string at x,y in 16x20 cells (40 columns)
+    drawText40(text, x, y, color = '#FFFFFF') {
+        this.drawGlyphs(text, x, y, color, true);
     }
 }
 

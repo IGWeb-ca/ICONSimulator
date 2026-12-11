@@ -898,7 +898,7 @@ class EmulatorProgram extends Program {
 		 * but render it into the emulator canvas context.
 		 */
 		this.emulatorFont =
-			new BitmapFont(this.emulatorCtx);
+			new BitmapFont(this.emulatorCtx, this.font);
 
 		this.container.appendChild(
 			this.emulatorCanvas
@@ -1032,10 +1032,10 @@ class EmulatorProgram extends Program {
 		];
 
 		lines.forEach((line, i) => {
-			this.emulatorFont.drawText8x16(
+			this.emulatorFont.drawText80(
 				line,
 				16,
-				16 + i * 20,
+				16 + i * TEXT_CELL_HEIGHT,
 				"#FFFFFF"
 			);
 		});

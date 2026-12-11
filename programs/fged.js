@@ -901,7 +901,7 @@ class FgedProgram extends Program {
         const ty =
             Math.round(
                 y +
-                (h - 16) / 2
+                (h - TEXT_CELL_HEIGHT) / 2
             );
         this.drawText(
             label,

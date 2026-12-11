@@ -133,13 +133,21 @@ class ICONSimulator {
 	
 	async initializeFonts() {
 		try {
+			await this.font.loadIconFonts();
+			console.log("ICON fonts loaded.");
+			this.redrawCurrentScreen();
+		} catch (err) {
+			console.warn("ICON font files not available; using the built-in font.");
+			console.warn(err);
+		}
+		try {
 			await this.font.loadIBMROMFromFile("./fonts/IBM_VGA_8x16.bin");
 			console.log("IBM VGA font loaded.");
 			if (this.ibmFontOption) {
 				this.ibmFontOption.disabled = false;
 			}
 		} catch (err) {
-			console.warn("Using built-in ICON font.");
+			console.warn("IBM VGA font not available.");
 			console.warn(err);
 		}
 	}
@@ -942,21 +950,21 @@ class ICONSimulator {
         this.clearScreen();
         const color = this.bootStyle === 'iconix' ? '#FFFFFF' : '#00FFFF';
         const boxLeft = 11 * 8;
-        const boxTop = 6 * 16;
+        const boxTop = 6 * TEXT_CELL_HEIGHT - 2;
         const boxWidth = 56 * 8;
-        const boxHeight = 14 * 16;
+        const boxHeight = 12 * TEXT_CELL_HEIGHT;
         this.ctx.strokeStyle = color;
         this.ctx.lineWidth = 2;
         this.ctx.strokeRect(boxLeft, boxTop, boxWidth, boxHeight);
-        const titleLineY = boxTop + 20;
+        const titleLineY = boxTop + 24;
         this.ctx.beginPath();
         this.ctx.moveTo(boxLeft, titleLineY);
         this.ctx.lineTo(boxLeft + boxWidth, titleLineY);
         this.ctx.stroke();
-        const titleY = boxTop + 4;
-        this.font.drawText8x16('>>>   Diagnostics Report Rev. 1.1   <<<', boxLeft + 40, titleY, color);
-        const bodyY = titleLineY + 6;
-        this.font.drawText8x16('Diagnostics report complete, loading boot file', boxLeft + 20, bodyY, color);
+        const titleY = boxTop + 2;
+        this.font.drawText80('>>>   Diagnostics Report Rev. 1.1   <<<', boxLeft + 40, titleY, color);
+        const bodyY = titleLineY + 2;
+        this.font.drawText80('Diagnostics report complete, loading boot file', boxLeft + 20, bodyY, color);
     }
     
     async showBootCodeWithCursor(abandoned) {
@@ -965,7 +973,7 @@ class ICONSimulator {
         const y = 10;
         const block = (fill, blockY) => {
             this.ctx.fillStyle = fill;
-            this.ctx.fillRect(x, blockY, 8, 16);
+            this.ctx.fillRect(x, blockY, 8, TEXT_CELL_HEIGHT);
         };
         block(color, y);
         let activityVisible = true;
@@ -978,10 +986,10 @@ class ICONSimulator {
         await this.delay(2000);
         if (abandoned()) return;
         block('#000000', y);
-        this.font.drawText8x16('0307', x, y, color);
+        this.font.drawText80('0307', x, y, color);
         await this.delay(200);
         if (abandoned()) return;
-        block(color, y + 16);
+        block(color, y + TEXT_CELL_HEIGHT);
         await this.delay(2000);
         clearInterval(activityInterval);
     }
@@ -1016,33 +1024,33 @@ class ICONSimulator {
         const { monthDay, year, time } = this.loginClock();
         const dateStr = `${monthDay}, ${year}`;
         const y = 310;
-        this.font.drawText8x16('UNISYS ICON', 8, y, '#FFFFFF');
-        this.font.drawText8x16('Cluster:  1', 104, y, '#FFFFFF');
-        this.font.drawText8x16('Node: 254', 264, y, '#FFFFFF');
-        this.font.drawText8x16('System Release: 5.00', 392, y, '#FFFFFF');
-        this.font.drawText8x16(dateStr, 104, y + 20, '#FFFFFF');
-        this.font.drawText8x16(time, 264, y + 20, '#FFFFFF');
+        this.font.drawText80('UNISYS ICON', 8, y, '#FFFFFF');
+        this.font.drawText80('Cluster:  1', 104, y, '#FFFFFF');
+        this.font.drawText80('Node: 254', 264, y, '#FFFFFF');
+        this.font.drawText80('System Release: 5.00', 392, y, '#FFFFFF');
+        this.font.drawText80(dateStr, 104, y + TEXT_CELL_HEIGHT, '#FFFFFF');
+        this.font.drawText80(time, 264, y + TEXT_CELL_HEIGHT, '#FFFFFF');
         const promptY = y + 50;
-        this.font.drawText16x16('Login', 64, promptY, '#FFFFFF');
+        this.font.drawText40('Login', 64, promptY + 1, '#FFFFFF');
         const loginBoxX = 232;
         const loginBoxWidth = 280;
         const loginBoxY = promptY;
-        const loginBoxHeight = 18;
+        const loginBoxHeight = TEXT_CELL_HEIGHT + 2;
         if (this.loginState === 'username') {
             this.ctx.fillStyle = '#FFFFFF';
             this.ctx.fillRect(loginBoxX, loginBoxY, loginBoxWidth, loginBoxHeight);
             if (this.usernameInput) {
-                this.font.drawText16x16(this.usernameInput, loginBoxX + 6, loginBoxY + 1, '#000000');
+                this.font.drawText40(this.usernameInput, loginBoxX + 6, loginBoxY + 1, '#000000');
             }
         } else {
             this.ctx.strokeStyle = '#FFFFFF';
             this.ctx.lineWidth = 2;
             this.ctx.strokeRect(loginBoxX, loginBoxY, loginBoxWidth, loginBoxHeight);
             if (this.usernameInput) {
-                this.font.drawText16x16(this.usernameInput, loginBoxX + 6, loginBoxY + 1, '#FFFFFF');
+                this.font.drawText40(this.usernameInput, loginBoxX + 6, loginBoxY + 1, '#FFFFFF');
             }
         }
-        this.font.drawText16x16('Password', 64, promptY + 30, '#FFFFFF');
+        this.font.drawText40('Password', 64, promptY + 31, '#FFFFFF');
         const passwordBoxX = 232;
         const passwordBoxWidth = 348;
         const passwordBoxY = promptY + 30;
@@ -1051,14 +1059,14 @@ class ICONSimulator {
             this.ctx.fillRect(passwordBoxX, passwordBoxY, passwordBoxWidth, loginBoxHeight);
             if (this.passwordInput) {
                 const maskedPassword = '·'.repeat(this.passwordInput.length);
-                this.font.drawText16x16(maskedPassword, passwordBoxX + 6, passwordBoxY + 1, '#000000');
+                this.font.drawText40(maskedPassword, passwordBoxX + 6, passwordBoxY + 1, '#000000');
             }
         } else {
             this.ctx.strokeStyle = '#FFFFFF';
             this.ctx.lineWidth = 2;
             this.ctx.strokeRect(passwordBoxX, passwordBoxY, passwordBoxWidth, loginBoxHeight);
         }
-        this.font.drawText8x16('For information, press the HELP key', 8, promptY + 70, '#FFFFFF');
+        this.font.drawText80('For information, press the HELP key', 8, promptY + 70, '#FFFFFF');
     }
     
     drawIconixLogo() {
@@ -1084,36 +1092,36 @@ class ICONSimulator {
         const logoWidth = 500;
         const logoHeight = (logo.height / logo.width) * logoWidth;
         this.ctx.drawImage(logo, 62, 0, logoWidth, logoHeight);
-        // Whole pixels keep the bitmap font sharp.
-        this.drawTextLoginContent(Math.round(logoHeight + 5));
+        // The text fills the last eight of the screen's 24 lines, just below the logo.
+        this.drawTextLoginContent(16 * TEXT_CELL_HEIGHT);
     }
     
     drawTextLoginContent(startY) {
         const { monthDay, year, time } = this.loginClock();
         const dateStr = `${monthDay} ${year} ${time}`;
-        const lineHeight = 19;
+        const lineHeight = TEXT_CELL_HEIGHT;
         let y = startY;
         const indent = 50;
         const extraIndent = 162;
-        this.font.drawText8x16('ICON Series SSW Release 4.04.01 - August 1991', extraIndent, y, '#00FFFF');
+        this.font.drawText80('ICON Series SSW Release 4.04.01 - August 1991', extraIndent, y, '#00FFFF');
         y += lineHeight;
-        this.font.drawText8x16('Based on QNX 2.05b from Quantum Software Systems', extraIndent, y, '#00FFFF');
+        this.font.drawText80('Based on QNX 2.05b from Quantum Software Systems', extraIndent, y, '#00FFFF');
         y += lineHeight;
-        this.font.drawText8x16('Copyright (c) 1983, 1985        DISKETTE BOOTFILE', extraIndent, y, '#00FFFF');
+        this.font.drawText80('Copyright (c) 1983, 1985        DISKETTE BOOTFILE', extraIndent, y, '#00FFFF');
         y += lineHeight * 2;
-        this.font.drawText8x16('UNISYS ICON SSW Release 4.04 Node 16', indent, y, '#00FFFF');
+        this.font.drawText80('UNISYS ICON SSW Release 4.04 Node 16', indent, y, '#00FFFF');
         y += lineHeight;
-        this.font.drawText8x16(dateStr, indent, y, '#00FFFF');
+        this.font.drawText80(dateStr, indent, y, '#00FFFF');
         y += lineHeight;
-        this.font.drawText8x16('Login: ' + this.usernameInput, indent, y, '#00FFFF');
+        this.font.drawText80('Login: ' + this.usernameInput, indent, y, '#00FFFF');
         if (this.loginState === 'username') {
             this.ctx.fillStyle = '#00FFFF';
-            this.ctx.fillRect(indent + 56 + (this.usernameInput.length * 8), y, 8, 16);
+            this.ctx.fillRect(indent + 56 + (this.usernameInput.length * 8), y, 8, TEXT_CELL_HEIGHT);
         } else if (this.loginState === 'password') {
             y += lineHeight;
-            this.font.drawText8x16('Password:', indent, y, '#00FFFF');
+            this.font.drawText80('Password:', indent, y, '#00FFFF');
             this.ctx.fillStyle = '#00FFFF';
-            this.ctx.fillRect(indent + 80, y, 8, 16);
+            this.ctx.fillRect(indent + 80, y, 8, TEXT_CELL_HEIGHT);
         }
     }
     
@@ -1124,7 +1132,7 @@ class ICONSimulator {
         let visible = true;
         this.cursorInterval = setInterval(() => {
             this.ctx.fillStyle = visible ? color : '#000000';
-            this.ctx.fillRect(x, y, 8, 16);
+            this.ctx.fillRect(x, y, 8, TEXT_CELL_HEIGHT);
             visible = !visible;
         }, 500);
     }

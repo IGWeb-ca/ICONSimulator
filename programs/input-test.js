@@ -237,15 +237,15 @@ class InputTestProgram extends Program {
         this.ctx.fillStyle = bg;
         this.ctx.fillRect(0, 0, 640, 480);
 
-        this.drawText('INPUT TEST - press any key or click a key below', 8, 4, fg, 8);
-        this.drawText('Ctrl-C to exit', 8, 18, fg, 8);
-        this.drawText('Typed: ' + this.typed, 200, 18, fg, 8);
+        this.drawText('INPUT TEST - press any key or click a key below', 8, 0, fg, 8);
+        this.drawText('Ctrl-C to exit', 8, 20, fg, 8);
+        this.drawText('Typed: ' + this.typed, 200, 20, fg, 8);
         const pending = this.pendingAccentName();
         if (pending) {
-            this.drawText('Accent pending: ' + pending, 400, 4, fg, 8);
+            this.drawText('Accent pending: ' + pending, 400, 0, fg, 8);
         }
 
-        const top = 34;
+        const top = 42;
         const bottom = 470;
         const left = 8;
         const right = 632;
@@ -277,7 +277,7 @@ class InputTestProgram extends Program {
                 if (key.label) {
                     // Whole pixels keep the bitmap font sharp.
                     const textX = Math.round(x + Math.max(2, (w - key.label.length * 8) / 2));
-                    const textY = Math.round(y + (rowHeight - 16) / 2);
+                    const textY = Math.round(y + (rowHeight - TEXT_CELL_HEIGHT) / 2);
                     this.drawText(key.label, textX, textY, textColor, 8);
                 }
 

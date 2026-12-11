@@ -102,7 +102,7 @@ class BuildABirdProgram extends Program {
             ];
             const lines = heads[variant];
             lines.forEach((line, i) => {
-                this.drawText(line, x - 20, y + i * 16, color, 8);
+                this.drawText(line, x - 20, y + i * TEXT_CELL_HEIGHT, color, 8);
             });
         } else if (part === 'body') {
             const bodies = [
@@ -112,7 +112,7 @@ class BuildABirdProgram extends Program {
             ];
             const lines = bodies[variant];
             lines.forEach((line, i) => {
-                this.drawText(line, x - 20, y + i * 16, color, 8);
+                this.drawText(line, x - 20, y + i * TEXT_CELL_HEIGHT, color, 8);
             });
         } else if (part === 'wings') {
             const wings = [
@@ -122,7 +122,7 @@ class BuildABirdProgram extends Program {
             ];
             const lines = wings[variant];
             lines.forEach((line, i) => {
-                this.drawText(line, x - 30, y + i * 16, color, 8);
+                this.drawText(line, x - 30, y + i * TEXT_CELL_HEIGHT, color, 8);
             });
         }
     }

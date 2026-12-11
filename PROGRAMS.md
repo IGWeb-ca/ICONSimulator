@@ -103,8 +103,10 @@ static get menuLines() {
 ### What a program can use
 
 - `this.clearScreen()`: fill the screen with black.
-- `this.drawText(text, x, y, color, size)`: bitmap text. `size` 8 is the 8×16
-  (80-column) font; 16 is the double-width 16×16 (40-column) font.
+- `this.drawText(text, x, y, color, size)`: bitmap text in 20-pixel-high lines
+  (24 to a screen, as on the ICON). `size` 8 is 80-column text, 8 pixels per
+  character; 16 is 40-column text, 16 pixels per character.
+  `TEXT_CELL_HEIGHT` is the line height.
 - `this.canvas`, `this.ctx`: the 640×480 canvas and its 2D context.
 - `this.font`: the `BitmapFont` instance (follows the Display Font setting).
 - `this.simulator`: the whole simulator. Useful fields are `bootStyle`

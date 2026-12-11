@@ -11,11 +11,11 @@ class ProgramManager {
         this.menuActive = false;
         this.menuInput = '';
         this.menuPage = 0;
-        // Menu layout
+        // Menu layout, on the screen's 24 lines: programs on lines 2-21, prompt on line 23
         this.menuMaxLines = 20;
-        this.menuStartY = 10;
-        this.menuLineHeight = 19;
-        this.menuPromptY = 440;
+        this.menuLineHeight = TEXT_CELL_HEIGHT;
+        this.menuStartY = this.menuLineHeight;
+        this.menuPromptY = 22 * this.menuLineHeight;
         this.loadPreRegisteredPrograms();
     }
     loadPreRegisteredPrograms() {
@@ -102,8 +102,8 @@ class ProgramManager {
         const charWidth = iconix ? 16 : 8;
         const left = 10;
         const drawLine = (text, y) => {
-            if (iconix) sim.font.drawText16x16(text, left, y, color);
-            else sim.font.drawText8x16(text, left, y, color);
+            if (iconix) sim.font.drawText40(text, left, y, color);
+            else sim.font.drawText80(text, left, y, color);
         };
         sim.clearScreen();
         if (iconix) {
@@ -119,7 +119,7 @@ class ProgramManager {
             sim.startCursorBlink(cursorX, this.menuPromptY, color);
         } else {
             sim.ctx.fillStyle = color;
-            sim.ctx.fillRect(cursorX, this.menuPromptY, 8, 16);
+            sim.ctx.fillRect(cursorX, this.menuPromptY, 8, this.menuLineHeight);
         }
     }
     // Move forward (1) or back (-1) a page, wrapping at either end.
@@ -239,12 +239,12 @@ class Program {
         this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     }
     
-    // Utility: Draw text at position
+    // Utility: Draw text at position, 20 pixels high: size 8 is 80-column text, 16 is 40-column
     drawText(text, x, y, color = '#FFFFFF', size = 8) {
         if (size === 16) {
-            this.font.drawText16x16(text, x, y, color);
+            this.font.drawText40(text, x, y, color);
         } else {
-            this.font.drawText8x16(text, x, y, color);
+            this.font.drawText80(text, x, y, color);
         }
     }
 	

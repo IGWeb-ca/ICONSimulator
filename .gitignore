@@ -8,7 +8,8 @@
 /js-dos/
 /vice/
 
-# IBM VGA ROM font dump (optional; the simulator falls back to the ICON font)
+# Font files: the ICON's own fonts (the simulator falls back to a built-in font)
+# and the optional IBM VGA ROM font dump
 /fonts/*.bin
 
 # Local only: old packages, and FTP deployment credentials (never commit)

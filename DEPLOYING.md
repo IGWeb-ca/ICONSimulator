@@ -13,6 +13,7 @@ relative to `icon-simulator.html`, so the folder can live anywhere
 icon-simulator.html          entry page
 *.js, *.css, *.png, *.webp   simulator (in the repository)
 programs/                    menu programs (in the repository)
+fonts/icon-*.bin             the ICON's own fonts       (not in the repository)
 fonts/IBM_VGA_8x16.bin       optional IBM VGA font      (not in the repository)
 js-dos/emulators/            js-dos 8 runtime           (not in the repository)
 vice/x64.js                  VICE.js C64 runtime        (not in the repository)
@@ -22,8 +23,14 @@ software/                    period software, one folder per program
 
 Without `js-dos/`, `vice/` or `software/`, the native programs (Input Test,
 fgED) still work and the emulated ones show
-an error message instead of starting. Without the font file, the "IBM VGA"
+an error message instead of starting. Without the IBM font file, the "IBM VGA"
 display font option is disabled.
+
+The ICON fonts are three files from `/fonts` on an ICON hard disk (QNX 2),
+unchanged apart from their names: `standard` (`icon-standard.bin`, 2592 bytes),
+`standard.dbl` (`icon-standard-dbl.bin`, 5152 bytes) and `dos_french`
+(`icon-dos-french.bin`, 2592 bytes). Without them, the simulator uses its
+built-in 8×16 font.
 
 The js-dos runtime needs `emulators.js`, `wdosbox.js`, `wdosbox.wasm`,
 `wlibzip.js` and `wlibzip.wasm`. The `wdosbox-x*` and `webrtcnet*` files are
