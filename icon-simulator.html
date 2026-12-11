@@ -12,18 +12,31 @@
          transform to fit the window, and a transformed ancestor would become the
          containing block for these position:fixed controls, pulling them onto the bezel. -->
     <!-- Fullscreen button (top right, above power switch) -->
-    <button id="fullscreen-btn" class="fullscreen-button" title="Toggle Fullscreen (F11)">
+    <button id="fullscreen-btn" class="fullscreen-button imm-chrome" title="Full screen (F11)">
         <span class="fullscreen-icon">⛶</span>
     </button>
     
     <!-- Power Switch (top right, below fullscreen) -->
-    <button id="power-switch" class="power-switch" title="Power On/Off">
+    <button id="power-switch" class="power-switch imm-chrome" title="Power On/Off">
         <span class="power-label on">1</span>
         <span class="power-label off">0</span>
     </button>
+
+    <!-- Full screen only: show/hide the keyboard and the control panel
+         (see "IMMERSIVE FULL SCREEN" in icon-simulator.js) -->
+    <div class="immersive-toolbar imm-chrome">
+        <button type="button" id="imm-keyboard-btn" class="imm-button">
+            <span class="imm-button-icon">&#9000;</span>
+            <span class="imm-button-label" id="imm-keyboard-label">Over</span>
+        </button>
+        <button type="button" id="imm-panel-btn" class="imm-button" title="Show or hide the controls">
+            <span class="imm-button-icon">&#9776;</span>
+            <span class="imm-button-label">Controls</span>
+        </button>
+    </div>
     
     <!-- System Selector Buttons (top left) -->
-    <div class="system-selector">
+    <div class="system-selector imm-chrome">
         <div class="selector-button" id="icon2-button">
             <div class="led" id="icon2-led"></div>
             <div class="dymo-label">ICON 2</div>

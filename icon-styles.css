@@ -1239,3 +1239,159 @@ html:-webkit-full-screen body {
     outline-offset: -2px;
     background: rgba(100, 180, 255, 0.25);
 }
+
+/* ==================== IMMERSIVE FULL SCREEN ==================== */
+/* body.immersive (set by the full screen button or F11; see "IMMERSIVE FULL
+   SCREEN" in icon-simulator.js). The bezel goes and the screen is zoomed to
+   fit the real screen; the keyboard, control panel and buttons float over it.
+   --imm-kb-dock (on .monitor-container) is the height kept free below the
+   screen for the keyboard in "Below" mode. */
+.immersive-toolbar {
+    display: none;
+}
+body.immersive {
+    background: #000;
+    overflow: hidden;
+    padding: 0;
+}
+html:fullscreen body.immersive {
+    background: #000;
+}
+body.immersive .simulator-container {
+    transform: none !important;
+    margin: 0 !important;
+    padding: 0;
+}
+body.immersive .simulator-container .monitor-unit {
+    display: none !important;
+}
+body.immersive .monitor-container {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    background: #000;
+    --imm-avail-h: calc(100vh - var(--imm-kb-dock, 0px));
+    --imm-w: min(100vw, calc(var(--imm-avail-h) * 4 / 3));
+    --imm-h: min(var(--imm-avail-h), calc(100vw * 3 / 4));
+    --imm-left: calc((100vw - var(--imm-w)) / 2);
+    --imm-top: calc((var(--imm-avail-h) - var(--imm-h)) / 2);
+}
+/* The tube's glass, as it shows through the screen at less than full
+   opacity (the colour of the screen in the monitor photos) */
+body.immersive .monitor-container::before {
+    content: '';
+    position: absolute;
+    left: var(--imm-left);
+    top: var(--imm-top);
+    width: var(--imm-w);
+    height: var(--imm-h);
+    background: #2f2f2f;
+    z-index: 5;
+}
+body.immersive .simulator-container.cemcorp-mode .monitor-container::before {
+    background: #2c3532;
+}
+/* The screen, and an emulator's screen over it (whose position is set
+   inline, from the canvas's, when it starts) */
+body.immersive .simulator-container #icon-screen,
+body.immersive .monitor-container > .icon-emulator {
+    left: var(--imm-left) !important;
+    top: var(--imm-top) !important;
+    width: var(--imm-w) !important;
+    height: var(--imm-h) !important;
+}
+
+/* Keyboard: at the bottom, centred and scaled to fit by layoutImmersive().
+   Its own position and size controls don't apply here (the scale slider
+   still does). */
+body.immersive #keyboard-drag-wrapper {
+    position: fixed;
+    left: 50%;
+    bottom: 0;
+    z-index: 20;
+    transform-origin: bottom center;
+    transform: translate(calc(-50% + var(--imm-kb-x, 0px) + var(--imm-kb-dx, 0px)),
+                         calc(var(--imm-kb-y, 0px) + var(--imm-kb-dy, 0px)))
+               scale(var(--imm-kb-scale, 1)) !important;
+}
+body.immersive.imm-kb-off #keyboard-drag-wrapper {
+    display: none;
+}
+/* The grip handle drags the keyboard in full screen too (its own offset,
+   which Reset Position & Size clears); the typed position controls don't
+   apply here. */
+body.immersive .kb-control-row {
+    display: none;
+}
+
+/* Control panel: top left, scrolls if the screen is short */
+body.immersive .system-selector {
+    position: fixed;
+    top: 15px;
+    left: 15px;
+    max-height: calc(100vh - 30px);
+    overflow-y: auto;
+    z-index: 40;
+    padding: 10px;
+    background: rgba(0, 0, 0, 0.55);
+    border-radius: 6px;
+    /* narrow enough to sit beside the screen on a 16:9 display */
+    width: 200px;
+}
+body.immersive.imm-panel-hidden .system-selector {
+    display: none;
+}
+
+/* Buttons: top right, in one column */
+body.immersive .fullscreen-button,
+body.immersive .power-switch {
+    position: fixed;
+    z-index: 40;
+}
+body.immersive .immersive-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    position: fixed;
+    top: 165px;
+    right: 15px;
+    z-index: 40;
+}
+.imm-button {
+    width: 50px;
+    height: 50px;
+    background: rgba(0, 0, 0, 0.7);
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    border-radius: 6px;
+    color: #fff;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    transition: background 0.2s ease, border-color 0.2s ease;
+}
+.imm-button:hover {
+    background: rgba(0, 0, 0, 0.9);
+    border-color: rgba(255, 255, 255, 0.6);
+}
+.imm-button.active {
+    border-color: rgba(120, 220, 120, 0.7);
+}
+.imm-button-icon {
+    font-size: 20px;
+    line-height: 1;
+}
+.imm-button-label {
+    font-size: 9px;
+    line-height: 1;
+}
+
+/* Fade the buttons and panel while the mouse is still */
+body.immersive .imm-chrome {
+    transition: opacity 0.4s ease;
+}
+body.immersive.imm-idle .imm-chrome {
+    opacity: 0;
+}

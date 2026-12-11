@@ -9,6 +9,9 @@ const CEMCORP_CURSOR_KEYS = {
 };
 
 class ICONSimulator {
+    // Keyboard Scale (percent) on entering full screen (Rob, Dec 2026).
+    static IMMERSIVE_KEYBOARD_SCALE = 40;
+
     constructor() {
         this.canvas = document.getElementById('icon-screen');
         this.ctx = this.canvas.getContext('2d');
@@ -284,8 +287,8 @@ class ICONSimulator {
             onKeyboardHandle.classList.add('dragging');
             dragStartMouseX = e.clientX;
             dragStartMouseY = e.clientY;
-            dragStartOffsetX = this.keyboardOffsetX;
-            dragStartOffsetY = this.keyboardOffsetY;
+            dragStartOffsetX = this.immersive ? this.immKbDragX : this.keyboardOffsetX;
+            dragStartOffsetY = this.immersive ? this.immKbDragY : this.keyboardOffsetY;
         });
         
         window.addEventListener('mousemove', (e) => {
@@ -293,6 +296,14 @@ class ICONSimulator {
             // Offsets are in the machine's own (unscaled) pixels, and the
             // machine is drawn at this.simScale, so divide the mouse movement
             // by it to keep the keyboard under the pointer.
+            // In full screen the keyboard has its own offset, in screen pixels
+            // (see layoutImmersive).
+            if (this.immersive) {
+                this.immKbDragX = dragStartOffsetX + (e.clientX - dragStartMouseX);
+                this.immKbDragY = dragStartOffsetY + (e.clientY - dragStartMouseY);
+                this.applyImmersiveDrag();
+                return;
+            }
             const s = this.simScale || 1;
             this.keyboardOffsetX = dragStartOffsetX + (e.clientX - dragStartMouseX) / s;
             this.keyboardOffsetY = dragStartOffsetY + (e.clientY - dragStartMouseY) / s;
@@ -353,17 +364,30 @@ class ICONSimulator {
             scaleValue.textContent = `${percent}%`;
             this.keyboardScale = percent / 100;
             applyTransform();
+            if (this.immersive) this.layoutImmersive();
         });
         
+        // Set the Keyboard Scale (percent), slider and readout included.
+        this.setKeyboardScalePercent = (percent) => {
+            scaleSlider.value = percent;
+            scaleValue.textContent = `${percent}%`;
+            this.keyboardScale = percent / 100;
+            applyTransform();
+        };
+
         // --- Reset ---
+        // (In full screen, back to the full screen default size.)
         resetButton.addEventListener('click', () => {
             wrapper.style.transition = 'transform 0.3s ease';
             this.keyboardOffsetX = 0;
             this.keyboardOffsetY = 0;
-            this.keyboardScale = 1;
-            scaleSlider.value = 100;
-            scaleValue.textContent = '100%';
-            applyTransform();
+            this.setKeyboardScalePercent(this.immersive ? ICONSimulator.IMMERSIVE_KEYBOARD_SCALE : 100);
+            if (this.immersive) {
+                this.immKbDragX = 0;
+                this.immKbDragY = 0;
+                this.applyImmersiveDrag();
+                this.layoutImmersive();
+            }
             // Drop the transition after it completes so live dragging
             // afterward stays immediate/lag-free
             setTimeout(() => { wrapper.style.transition = ''; }, 300);
@@ -698,10 +722,28 @@ class ICONSimulator {
         ];
         return layout;
     }
+    // ==================== IMMERSIVE FULL SCREEN ====================
+    // The full screen button (or F11) puts the page in full screen and
+    // switches to an immersive layout (body.immersive, styled in
+    // icon-styles.css): the bezel goes, and the simulated screen is zoomed
+    // to the full height of the real one (or its full width, on a screen
+    // narrower than 4:3). The power switch, the control panel and the
+    // on-screen keyboard stay available:
+    // - the keyboard sits at the bottom, scaled to fit, in one of three
+    //   modes: "Overlay" (over the bottom of the screen, which keeps its full
+    //   height), "Below" (the screen shrinks to fit above it) or "Off";
+    // - the control panel can be shown or hidden; it starts hidden if it
+    //   would cover the screen;
+    // - the buttons and the panel fade out after a few seconds without
+    //   mouse movement and come back as soon as the mouse moves.
+    // Leaving full screen (the button, F11 or Esc) restores the normal page.
+    // If the browser refuses full screen, the immersive layout still fills
+    // the window, and the button leaves it.
     setupFullscreen() {
         const btn = document.getElementById('fullscreen-btn');
         
         btn.addEventListener('click', () => {
+            btn.blur();
             this.toggleFullscreen();
         });
         
@@ -715,44 +757,215 @@ class ICONSimulator {
         document.addEventListener('fullscreenchange', () => { this.onFullscreenChange(); });
         document.addEventListener('webkitfullscreenchange', () => { this.onFullscreenChange(); });
         document.addEventListener('mozfullscreenchange', () => { this.onFullscreenChange(); });
+
+        this.immersive = false;
+        this.immKeyboardMode = 'overlay';   // 'overlay', 'below' or 'off'
+        this.immKeyboardScale = 1;
+        // Where the keyboard has been dragged to, from its place at the
+        // bottom centre, in screen pixels (the grip handle; Reset clears it).
+        this.immKbDragX = 0;
+        this.immKbDragY = 0;
+        this.immIdleTimer = null;
+
+        const kbBtn = document.getElementById('imm-keyboard-btn');
+        kbBtn.addEventListener('click', () => {
+            kbBtn.blur();
+            const next = { overlay: 'below', below: 'off', off: 'overlay' };
+            this.immKeyboardMode = next[this.immKeyboardMode];
+            this.layoutImmersive();
+        });
+        const panelBtn = document.getElementById('imm-panel-btn');
+        panelBtn.addEventListener('click', () => {
+            panelBtn.blur();
+            document.body.classList.toggle('imm-panel-hidden');
+            this.updateImmersiveButtons();
+        });
+
+        // Fade the controls while the mouse is still (see wakeImmersiveChrome).
+        const wake = () => this.wakeImmersiveChrome();
+        window.addEventListener('mousemove', wake);
+        window.addEventListener('pointerdown', wake);
+        this.updateImmersiveButtons();
+    }
+
+    isFullscreen() {
+        return !!(document.fullscreenElement ||
+                  document.webkitFullscreenElement ||
+                  document.mozFullScreenElement);
     }
     
     toggleFullscreen() {
-        // The whole page goes fullscreen, not just .simulator-container, so the
-        // control panel, fullscreen button and power switch stay available.
-        const container = document.documentElement;
-
-        if (!document.fullscreenElement && 
-            !document.webkitFullscreenElement && 
-            !document.mozFullScreenElement) {
-            if (container.requestFullscreen) {
-                container.requestFullscreen();
-            } else if (container.webkitRequestFullscreen) {
-                container.webkitRequestFullscreen();
-            } else if (container.mozRequestFullScreen) {
-                container.mozRequestFullScreen();
-            } else if (container.msRequestFullscreen) {
-                container.msRequestFullscreen();
-            }
+        if (this.immersive) {
+            this.exitImmersive();
         } else {
-            if (document.exitFullscreen) {
-                document.exitFullscreen();
-            } else if (document.webkitExitFullscreen) {
-                document.webkitExitFullscreen();
-            } else if (document.mozCancelFullScreen) {
-                document.mozCancelFullScreen();
-            } else if (document.msExitFullscreen) {
-                document.msExitFullscreen();
+            this.enterImmersive();
+        }
+    }
+
+    enterImmersive() {
+        // The whole page goes full screen, not just the screen, so the
+        // control panel, power switch and keyboard stay available.
+        const page = document.documentElement;
+        this.immersive = true;
+        // The keyboard starts small (Rob); its size on the page comes back
+        // on leaving.
+        this.pageKeyboardScale = Math.round((this.keyboardScale || 1) * 100);
+        this.setKeyboardScalePercent(ICONSimulator.IMMERSIVE_KEYBOARD_SCALE);
+        document.body.classList.add('immersive');
+        this.layoutImmersive();
+        // Start with the panel hidden if it would cover the screen.
+        const panel = document.querySelector('.system-selector');
+        const screenLeft = this.canvas.getBoundingClientRect().left;
+        document.body.classList.toggle('imm-panel-hidden',
+            panel.getBoundingClientRect().right + 10 > screenLeft);
+        this.updateImmersiveButtons();
+        this.wakeImmersiveChrome();
+
+        if (this.isFullscreen()) return;
+        const request = page.requestFullscreen || page.webkitRequestFullscreen ||
+                        page.mozRequestFullScreen || page.msRequestFullscreen;
+        if (!request) return;
+        try {
+            const result = request.call(page);
+            // Refused (in a frame, say): the layout still fills the window.
+            if (result && result.catch) result.catch(err => console.log('Full screen refused:', err.message));
+        } catch (err) {
+            console.log('Full screen refused:', err.message);
+        }
+    }
+
+    exitImmersive() {
+        this.immersive = false;
+        document.body.classList.remove('immersive', 'imm-idle', 'imm-panel-hidden',
+                                       'imm-kb-off', 'imm-kb-below');
+        clearTimeout(this.immIdleTimer);
+        if (this.pageKeyboardScale) this.setKeyboardScalePercent(this.pageKeyboardScale);
+        const mc = document.querySelector('.monitor-container');
+        mc.style.removeProperty('--imm-kb-dock');
+        this.updateImmersiveButtons();
+        if (this.isFullscreen()) {
+            const exit = document.exitFullscreen || document.webkitExitFullscreen ||
+                         document.mozCancelFullScreen || document.msExitFullscreen;
+            if (exit) {
+                const result = exit.call(document);
+                if (result && result.catch) result.catch(() => {});
             }
         }
+        this.scheduleFitMachine();
     }
     
     onFullscreenChange() {
-        const isFullscreen = !!(document.fullscreenElement || 
-                                document.webkitFullscreenElement || 
-                                document.mozFullScreenElement);
+        const isFullscreen = this.isFullscreen();
         console.log(isFullscreen ? 'Entered fullscreen mode' : 'Exited fullscreen mode');
+        // Esc (or the browser's own controls) left full screen.
+        if (!isFullscreen && this.immersive) {
+            this.exitImmersive();
+            return;
+        }
         this.scheduleFitMachine();
+    }
+
+    // Size the keyboard to the screen and, in "Below" mode, make room for it.
+    // The screen's own size and position are CSS (icon-styles.css), from
+    // --imm-kb-dock, the height kept free for the keyboard.
+    layoutImmersive() {
+        const body = document.body;
+        const mode = this.immKeyboardMode;
+        body.classList.toggle('imm-kb-off', mode === 'off');
+        body.classList.toggle('imm-kb-below', mode === 'below');
+        this.updateImmersiveButtons();
+        // Shown smaller than 640x480 (a small window), blend rather than drop
+        // pixel rows; see fitMachineToWindow().
+        const shownH = this.canvas.getBoundingClientRect().height;
+        this.canvas.style.imageRendering = shownH * window.devicePixelRatio < 480 ? 'auto' : '';
+
+        const wrapper = document.getElementById('keyboard-drag-wrapper');
+        const mc = document.querySelector('.monitor-container');
+        if (mode === 'off') {
+            mc.style.removeProperty('--imm-kb-dock');
+            return;
+        }
+        const unit = Array.from(wrapper.querySelectorAll('.keyboard-unit'))
+            .find(el => el.offsetParent !== null);
+        if (!unit) return;
+        // The keyboard's size as drawn now, at the current scale, gives its
+        // natural size.
+        const rect = unit.getBoundingClientRect();
+        const s0 = this.immKeyboardScale;
+        const naturalW = rect.width / s0, naturalH = rect.height / s0;
+        if (!naturalW || !naturalH) return;
+        const vw = window.innerWidth, vh = window.innerHeight;
+        // At most the full width, and at most 45% of the height; the
+        // Keyboard Scale slider scales that up or down.
+        let scale = Math.min(vw * 0.98 / naturalW, vh * 0.45 / naturalH) * (this.keyboardScale || 1);
+        scale = Math.min(scale, vw / naturalW, vh * 0.9 / naturalH);
+        this.immKeyboardScale = scale;
+        wrapper.style.setProperty('--imm-kb-scale', scale);
+        // Then nudge it so the keyboard itself (not the wrapper, which can
+        // be a little larger) is centred and sits on the bottom edge.
+        // (Measured without the distance it has been dragged.)
+        const placed = unit.getBoundingClientRect();
+        const shiftX = (parseFloat(wrapper.style.getPropertyValue('--imm-kb-x')) || 0) +
+                       vw / 2 - (placed.left + placed.width / 2 - this.immKbDragX);
+        const shiftY = (parseFloat(wrapper.style.getPropertyValue('--imm-kb-y')) || 0) +
+                       vh - (placed.bottom - this.immKbDragY);
+        wrapper.style.setProperty('--imm-kb-x', `${shiftX}px`);
+        wrapper.style.setProperty('--imm-kb-y', `${shiftY}px`);
+        // "Below" mode keeps the keyboard's height free for it, measured from
+        // the top of its keys (a trackball that rises above them sits beside
+        // the screen, or overlaps its corner on a narrow screen).
+        const keys = unit.querySelector('.keyboard-housing, .cemcorp-keyboard-housing, img') || unit;
+        const kbTop = keys.getBoundingClientRect().top - this.immKbDragY;
+        const dock = Math.ceil(vh - kbTop);
+        if (mode === 'below') {
+            mc.style.setProperty('--imm-kb-dock', `${Math.max(0, Math.min(dock, vh * 0.9))}px`);
+        } else {
+            mc.style.removeProperty('--imm-kb-dock');
+        }
+    }
+
+    applyImmersiveDrag() {
+        const wrapper = document.getElementById('keyboard-drag-wrapper');
+        wrapper.style.setProperty('--imm-kb-dx', `${this.immKbDragX}px`);
+        wrapper.style.setProperty('--imm-kb-dy', `${this.immKbDragY}px`);
+    }
+
+    updateImmersiveButtons() {
+        const labels = { overlay: 'Overlay', below: 'Below', off: 'Off' };
+        const titles = {
+            overlay: 'Keyboard over the screen. Click: keyboard below the screen',
+            below: 'Keyboard below the screen. Click: hide the keyboard',
+            off: 'Keyboard hidden. Click: show the keyboard over the screen'
+        };
+        const label = document.getElementById('imm-keyboard-label');
+        const kbBtn = document.getElementById('imm-keyboard-btn');
+        if (label) label.textContent = labels[this.immKeyboardMode];
+        if (kbBtn) kbBtn.title = titles[this.immKeyboardMode];
+        const panelBtn = document.getElementById('imm-panel-btn');
+        if (panelBtn) {
+            panelBtn.classList.toggle('active', !document.body.classList.contains('imm-panel-hidden'));
+        }
+        const fsBtn = document.getElementById('fullscreen-btn');
+        if (fsBtn) fsBtn.title = this.immersive ? 'Leave full screen (F11 or Esc)' : 'Full screen (F11)';
+    }
+
+    // In full screen, the buttons and the panel fade after 3 seconds
+    // without mouse movement, unless the mouse is over one of them.
+    wakeImmersiveChrome() {
+        if (!this.immersive) return;
+        document.body.classList.remove('imm-idle');
+        clearTimeout(this.immIdleTimer);
+        const fade = () => {
+            if (!this.immersive) return;
+            if (document.querySelector('.imm-chrome:hover') ||
+                document.activeElement && document.activeElement.closest &&
+                document.activeElement.closest('.imm-chrome input, .imm-chrome select')) {
+                this.immIdleTimer = setTimeout(fade, 1000);
+                return;
+            }
+            document.body.classList.add('imm-idle');
+        };
+        this.immIdleTimer = setTimeout(fade, 3000);
     }
 
     // ==================== FIT MACHINE TO WINDOW ====================
@@ -770,7 +983,10 @@ class ICONSimulator {
         new MutationObserver(() => this.scheduleFitMachine())
             .observe(container, { attributes: true, attributeFilter: ['class'] });
         if (window.ResizeObserver) {
-            new ResizeObserver(() => this.scheduleFitMachine()).observe(container);
+            const ro = new ResizeObserver(() => this.scheduleFitMachine());
+            ro.observe(container);
+            // In full screen the keyboard is out of the container's flow.
+            ro.observe(document.getElementById('keyboard-drag-wrapper'));
         }
         this.fitMachineToWindow();
     }
@@ -787,6 +1003,10 @@ class ICONSimulator {
     }
 
     fitMachineToWindow() {
+        if (this.immersive) {
+            this.layoutImmersive();
+            return;
+        }
         const container = document.querySelector('.simulator-container');
         const panel = document.querySelector('.system-selector');
         const rightControls = [document.getElementById('fullscreen-btn'),
