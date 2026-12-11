@@ -851,6 +851,9 @@ class ICONSimulator {
 
         this.simScale = scale;
         container.style.setProperty('--sim-scale', scale);
+        // Shown smaller than 640x480, hard-edged pixels would drop whole rows and
+        // columns, and with them the ICON font's one-pixel strokes: blend instead.
+        this.canvas.style.imageRendering = scale * window.devicePixelRatio < 1 ? 'auto' : '';
         // A transform doesn't change layout size; pull the margins in so the
         // page scrolls to the scaled size, not the unscaled one.
         const w = container.offsetWidth, h = container.offsetHeight;
