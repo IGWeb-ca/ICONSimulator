@@ -23,6 +23,9 @@ menu number. There are two kinds:
 | 9 | Math Maze | DOS | `programs/math-maze.js` | 1983 DesignWare PC-booter disk image. Not the ICON's Math Maze, a different game, which survives |
 | 10 | fgED | Re-Creation | `programs/fged.js` | Reconstruction of an ICON program from surviving screenshots |
 
+A QNX command line (`programs/qnx-shell.js`) is also hidden: it has no menu
+number and opens only with `?qnx` in the page address. See `QNX.md`.
+
 Build-A-Bird (`programs/build-a-bird.js`, number 16) is hidden in case the original
 resurfaces. It is only a placeholder, not a reconstruction. To bring it back, add
 its `<script>` tag to `icon-simulator.html`.

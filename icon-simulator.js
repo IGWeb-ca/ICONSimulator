@@ -1978,6 +1978,14 @@ class ICONSimulator {
     }
     
     validateLogin() {
+        // Hidden QNX command line (QNX.md): with ?qnx in the page address,
+        // logging in opens the shell instead of the menu.
+        if (QnxShell.enabled() && QnxShell.canLogin(this.usernameInput, this.passwordInput)) {
+            this.loginState = 'loggedin';
+            this.loginActive = false;
+            this.openQnxShell(this.usernameInput);
+            return;
+        }
         if (this.usernameInput === 'root' && this.passwordInput === 'superuser') {
             this.loginState = 'loggedin';
             this.loginActive = false;
@@ -1991,6 +1999,28 @@ class ICONSimulator {
         }
     }
     
+    // Open the hidden QNX command line as a user ('root' or 'icon'), from the
+    // browser console too: iconSimulator.openQnxShell().
+    openQnxShell(user = 'root') {
+        if (!this.isPoweredOn || typeof QnxShell === 'undefined') return false;
+        const manager = this.programManager;
+        if (manager.currentProgram) manager.stop({ showScreen: false });
+        manager.resetMenu();
+        this.loginActive = false;
+        this.loginState = 'loggedin';
+        this.stopCursorBlink();
+        manager.currentProgram = new QnxShell(this, user);
+        manager.currentProgram.start();
+        return true;
+    }
+
+    // The shell's logoff: back to the login screen.
+    qnxLogoff() {
+        this.programManager.stop({ showScreen: false });
+        this.loginActive = false;
+        this.redrawLogin();
+    }
+
     redrawCurrentScreen() {
         if (!this.isPoweredOn) return;
         if (this.loginActive) this.redrawLogin();

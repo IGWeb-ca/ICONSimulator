@@ -1,0 +1,1411 @@
+// QNX 2 command line (hidden, for development)
+//
+// A simulation of the ICON's QNX shell as a workstation (node 16) on an ICON
+// fileserver running system software 4.10.05. Its behaviour and messages were
+// taken from the real system: the archived ICON hard disk
+// (archive.org "icon-icon2-hard-disks", ICON4_ST251_network_full.bin) booted
+// in icon-emu, with each command's output recorded there (December 2026).
+// Where the real behaviour was not recorded, the comment says "inferred".
+//
+// The disk's file tree and its text files (help pages and so on) are period
+// material, so they are not in the repository: they load at run time from
+// qnx/icon-disk.json (see QNX.md). Without that file the shell still works,
+// on a small built-in tree.
+//
+// Not on the menu. To open it, see QNX.md: add ?qnx to the page address and
+// log in, or call iconSimulator.openQnxShell() from the browser console.
+
+const QNX_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const QNX_LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
+	'August', 'September', 'October', 'November', 'December'];
+
+const QNX_COLS = 80;
+const QNX_ROWS = 24;
+// The ICON's ROM default palette, F4F4: white text on dark blue (icon-emu
+// docs/input_video.md; its renderer draws dark blue as #0000BB).
+const QNX_BACKGROUND = '#0000BB';
+const QNX_FOREGROUND = '#FFFFFF';
+
+// The default search path, as sh holds it: the empty entry is the current directory.
+const QNX_DEFAULT_PATH = '!/cmds/!/util/!/user_cmds/!/dos_cmds/!!';
+
+// Users on the archived disk's user database: name, home directory, password.
+// Only root's password and icon's empty one are known; teacher's and
+// supervisor's are not, so they cannot log in here.
+const QNX_USERS = {
+	root: { home: '/', password: 'superuser', group: 255, member: 255 },
+	icon: { home: '/user/icon', password: '', group: 1, member: 1 }
+};
+
+const two = (n) => String(n).padStart(2, '0');
+const pad = (value, width) => String(value).padStart(width);
+
+// ---------------------------------------------------------------------------
+// File system
+// ---------------------------------------------------------------------------
+
+class QnxNode {
+	constructor(name, isDir, parent = null) {
+		this.name = name;
+		this.isDir = isDir;
+		this.parent = parent;
+		this.children = isDir ? [] : null;   // directory order, as on disk
+		this.size = 0;
+		this.blocks = isDir ? 1 : 0;
+		this.first = 0;
+		this.group = 255;
+		this.member = 255;
+		this.attr = isDir ? 0x15 : 0x1F;     // owner: rcbm / rwaem
+		this.groupPerms = isDir ? 0x01 : 0x09;
+		this.otherPerms = isDir ? 0x01 : 0x09;
+		this.date = null;                    // { y, mo, d, h, mi, s }; y 1980 Jan 1 = never set
+		this.data = null;                    // file bytes as a latin-1 string, if known
+		this.partial = false;                // only the start of the file is known
+	}
+
+	get path() {
+		if (!this.parent) return '/';
+		const up = this.parent.path;
+		return (up === '/' ? '' : up) + '/' + this.name;
+	}
+
+	child(name) {
+		return this.children ? this.children.find((c) => c.name === name) : undefined;
+	}
+
+	add(node) {
+		node.parent = this;
+		this.children.push(node);
+		return node;
+	}
+
+	remove(node) {
+		this.children = this.children.filter((c) => c !== node);
+	}
+}
+
+class QnxFileSystem {
+	constructor() {
+		this.root = new QnxNode('', true);
+		this.totalBlocks = 65536;
+		this.baseFree = null;
+		this.nextFirst = 0x2C00;
+	}
+
+	static fromImage(json) {
+		const fs = new QnxFileSystem();
+		fs.totalBlocks = json.total || 65536;
+		const text = json.text || {};
+		const head = json.head || {};
+		for (const [path, type, size, blocks, first, group, member, attr, gp, op, date] of json.nodes) {
+			const parts = path.split('/').filter(Boolean);
+			const name = parts.pop();
+			const parent = fs.lookupParts(parts);
+			if (!parent || !parent.isDir) continue;
+			const node = parent.add(new QnxNode(name, type === 'd', parent));
+			node.size = size;
+			node.blocks = blocks;
+			node.first = first;
+			node.group = group;
+			node.member = member;
+			node.attr = attr;
+			node.groupPerms = gp;
+			node.otherPerms = op;
+			node.date = QnxFileSystem.parseDate(date);
+			if (path in text) {
+				node.data = text[path];
+			} else if (path in head) {
+				node.data = atob(head[path]);
+				node.partial = node.data.length < size;
+			}
+		}
+		fs.baseFree = json.free ?? null;
+		return fs;
+	}
+
+	// A tree with only what the simulator itself provides: the directories of
+	// an ICON system disk, the shell's own commands, and empty user folders.
+	static builtIn(commandNames) {
+		const fs = new QnxFileSystem();
+		const stamp = { y: 1980, mo: 1, d: 1, h: 0, mi: 0, s: 0 };
+		for (const dir of ['boot', 'cmds', 'config', 'drivers', 'fonts', 'help', 'icons', 'spool', 'sys', 'tmp', 'user', 'util']) {
+			fs.root.add(new QnxNode(dir, true)).date = stamp;
+		}
+		const cmds = fs.root.child('cmds');
+		for (const name of commandNames) {
+			const node = cmds.add(new QnxNode(name, false));
+			node.date = stamp;
+			node.size = 1024;
+			node.blocks = 3;
+		}
+		const user = fs.root.child('user');
+		for (const name of ['icon', 'teacher']) user.add(new QnxNode(name, true)).date = stamp;
+		return fs;
+	}
+
+	static parseDate(text) {
+		const m = /^(\d+)-(\d+)-(\d+) (\d+):(\d+):(\d+)/.exec(text || '');
+		if (!m) return null;
+		const [y, mo, d, h, mi, s] = m.slice(1).map(Number);
+		return { y, mo, d, h, mi, s };
+	}
+
+	static now(clockOffset = 0) {
+		const t = new Date(Date.now() + clockOffset);
+		return { y: t.getFullYear(), mo: t.getMonth() + 1, d: t.getDate(), h: t.getHours(), mi: t.getMinutes(), s: t.getSeconds() };
+	}
+
+	lookupParts(parts) {
+		let node = this.root;
+		for (const part of parts) {
+			if (!node.isDir) return null;
+			if (part === '^') node = node.parent || node;
+			else if (part === '.') continue;
+			else node = node.child(part);
+			if (!node) return null;
+		}
+		return node;
+	}
+
+	// Split a QNX path into its directory parts, relative to cwd (a node).
+	// Accepts [node]drive: prefixes for this node and drive only ([1]1:).
+	resolveParts(path, cwd) {
+		let rest = path;
+		const prefix = /^(\[(\d+)\])?(\d+):/.exec(rest);
+		if (prefix) {
+			if ((prefix[2] && prefix[2] !== '1') || prefix[3] !== '1') return null;
+			rest = rest.slice(prefix[0].length);
+			if (!rest.startsWith('/')) rest = '/' + rest;
+		}
+		const base = rest.startsWith('/') ? [] : this.partsOf(cwd);
+		return base.concat(rest.split('/').filter(Boolean));
+	}
+
+	partsOf(node) {
+		const parts = [];
+		for (let n = node; n && n.parent; n = n.parent) parts.unshift(n.name);
+		return parts;
+	}
+
+	lookup(path, cwd) {
+		const parts = this.resolveParts(path, cwd);
+		return parts ? this.lookupParts(parts) : null;
+	}
+
+	// The directory a new entry would go in, and its name.
+	parentFor(path, cwd) {
+		const parts = this.resolveParts(path, cwd);
+		if (!parts || parts.length === 0) return null;
+		const name = parts.pop();
+		const dir = this.lookupParts(parts);
+		if (!dir || !dir.isDir || name === '^' || name === '.') return null;
+		return { dir, name };
+	}
+
+	usedBlocks() {
+		let used = 0;
+		const walk = (node) => {
+			used += node.blocks;
+			if (node.isDir) node.children.forEach(walk);
+		};
+		walk(this.root);
+		return used;
+	}
+
+	freeBlocks() {
+		if (this.baseFree === null) return this.totalBlocks - this.usedBlocks();
+		if (this.imageUsed === undefined) this.imageUsed = this.usedBlocks();
+		return this.baseFree - (this.usedBlocks() - this.imageUsed);
+	}
+
+	newFile(dir, name, date) {
+		const node = dir.add(new QnxNode(name, false));
+		node.first = this.nextFirst++;
+		node.date = date;
+		node.data = '';
+		node.blocks = 1;
+		return node;
+	}
+
+	setData(node, data, date) {
+		node.data = data;
+		node.partial = false;
+		node.size = data.length;
+		node.blocks = Math.max(1, Math.ceil(data.length / 512));
+		node.date = date;
+	}
+}
+
+// ---------------------------------------------------------------------------
+// The shell
+// ---------------------------------------------------------------------------
+
+class QnxShell extends Program {
+	static get menuTitle() {
+		return 'QNX';
+	}
+
+	// The file system persists while the page is open, like the disk would.
+	static async loadFileSystem() {
+		if (QnxShell.fileSystem) return QnxShell.fileSystem;
+		const url = (window.ICON_CONFIG && window.ICON_CONFIG.qnxDisk) || 'qnx/icon-disk.json';
+		try {
+			const response = await fetch(url);
+			if (!response.ok) throw new Error(response.status);
+			QnxShell.fileSystem = QnxFileSystem.fromImage(await response.json());
+			QnxShell.fromImage = true;
+		} catch (error) {
+			console.log('QNX: no disk image (' + url + '), using the built-in tree');
+			QnxShell.fileSystem = QnxFileSystem.builtIn(Object.keys(QnxShell.prototype.commandTable()).filter((n) => !QnxShell.BUILTINS.has(n)));
+			QnxShell.fromImage = false;
+		}
+		return QnxShell.fileSystem;
+	}
+
+	// options (for House's QNX icon): cwd, the directory to start in; banner,
+	// print House's return banner; onExit, called when Control d is typed at
+	// the top-level prompt (instead of nothing happening).
+	constructor(simulator, user = 'root', options = {}) {
+		super(simulator);
+		this.options = options || {};
+		this.user = QNX_USERS[user] ? user : 'root';
+		this.grid = [];
+		this.row = 0;
+		this.col = 0;
+		this.mode = 'busy';          // busy, prompt, stdin, help, logoff
+		this.line = '';
+		this.path = QNX_DEFAULT_PATH;
+		this.depth = 0;               // nested shells (sh)
+		this.clockOffset = QnxShell.clockOffset || 0;
+		this.loginTime = QnxFileSystem.now(this.clockOffset);
+		this.timers = [];
+		this.alive = true;
+		this.clearGrid();
+	}
+
+	get isRoot() {
+		return this.user === 'root';
+	}
+
+	get prompt() {
+		return this.isRoot ? '$ ' : '% ';
+	}
+
+	async start() {
+		this.render();
+		this.fs = await QnxShell.loadFileSystem();
+		if (!this.alive) return;
+		this.home = this.fs.lookup(QNX_USERS[this.user].home, this.fs.root) || this.fs.root;
+		this.cwd = this.home;
+		if (this.options.onExit) {
+			// Opened from House: no login, start where House says.
+			const start = this.options.cwd && this.fs.lookup(this.options.cwd, this.fs.root);
+			if (start && start.isDir) this.cwd = start;
+			if (this.options.banner) this.write('=====  To return from QNX enter <CTRL> d  =====\n');
+		} else {
+			this.write('Cluster set to 1\n');
+			// Run the user's .login, as login does.
+			const login = this.home.child('.login');
+			if (login && login.data !== null) {
+				for (const command of this.textLines(login.data)) this.execute(command);
+			}
+		}
+		this.showPrompt();
+	}
+
+	stop() {
+		this.alive = false;
+		this.timers.forEach(clearTimeout);
+		this.timers = [];
+	}
+
+	later(fn, ms) {
+		this.timers.push(setTimeout(() => { if (this.alive) fn(); }, ms));
+	}
+
+	// ----- Screen -------------------------------------------------------
+
+	blankRow() {
+		return Array.from({ length: QNX_COLS }, () => ({ ch: ' ', inverse: false, underline: false }));
+	}
+
+	clearGrid() {
+		this.grid = Array.from({ length: QNX_ROWS }, () => this.blankRow());
+		this.row = 0;
+		this.col = 0;
+	}
+
+	newline() {
+		this.col = 0;
+		if (++this.row >= QNX_ROWS) {
+			this.grid.shift();
+			this.grid.push(this.blankRow());
+			this.row = QNX_ROWS - 1;
+		}
+	}
+
+	// Write text at the cursor. "\n" starts a new line; long lines wrap.
+	write(text, style = {}) {
+		for (const ch of text) {
+			if (ch === '\n') {
+				this.newline();
+				continue;
+			}
+			if (this.col >= QNX_COLS) this.newline();
+			this.grid[this.row][this.col++] = { ch, inverse: !!style.inverse, underline: !!style.underline };
+		}
+	}
+
+	writeLines(lines) {
+		for (const line of lines) this.write(line + '\n');
+	}
+
+	render() {
+		if (!this.alive) return;
+		const ctx = this.ctx;
+		const h = TEXT_CELL_HEIGHT;
+		ctx.fillStyle = QNX_BACKGROUND;
+		ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+		for (let r = 0; r < QNX_ROWS; r++) {
+			const cells = this.grid[r];
+			for (let c = 0; c < QNX_COLS; c++) {
+				const cell = cells[c];
+				const x = c * 8;
+				const y = r * h;
+				let color = QNX_FOREGROUND;
+				if (cell.inverse) {
+					ctx.fillStyle = QNX_FOREGROUND;
+					ctx.fillRect(x, y, 8, h);
+					color = QNX_BACKGROUND;
+				}
+				if (cell.ch !== ' ') this.font.drawText80(cell.ch, x, y, color);
+				if (cell.underline) {
+					ctx.fillStyle = color;
+					ctx.fillRect(x, y + h - 2, 8, 2);
+				}
+			}
+		}
+		// The cursor: a solid block, as on the real console.
+		if (this.mode === 'prompt' || this.mode === 'stdin' || this.mode === 'helpTopic') {
+			const col = Math.min(this.col, QNX_COLS - 1);
+			ctx.fillStyle = QNX_FOREGROUND;
+			ctx.fillRect(col * 8, this.row * h, 8, h);
+		}
+	}
+
+	setScreenOpacity() {
+		this.render();
+	}
+
+	showPrompt() {
+		if (QnxShell.pendingApb) {
+			this.write(QnxShell.pendingApb + '\n');
+			QnxShell.pendingApb = null;
+		}
+		this.mode = 'prompt';
+		this.line = '';
+		this.write(this.prompt);
+		this.render();
+	}
+
+	// ----- Keyboard -----------------------------------------------------
+
+	handleInput(event) {
+		if (!this.alive) return;
+		let key = event.key || '';
+		const ctrl = event.ctrlKey && !event.altKey;
+		if (event.preventDefault && (key.length === 1 || key === 'Enter' || key === 'Backspace' || key === 'Tab')) {
+			event.preventDefault();
+		}
+		if (this.mode === 'help') return this.helpKey(key);
+		if (this.mode === 'logoff') {
+			if (ctrl && /^z$/i.test(key)) this.finishLogoff();
+			return;
+		}
+		if (this.mode !== 'prompt' && this.mode !== 'stdin' && this.mode !== 'helpTopic') return;
+
+		if (ctrl) {
+			const letter = key.toLowerCase();
+			if (letter === 'd' && this.mode === 'stdin') {
+				// Control d ends the input; what was typed on the line counts.
+				if (this.line) {
+					this.stdinLines.push(this.line);
+					this.line = '';
+					this.write('\n');
+				}
+				this.endStdin();
+			} else if (letter === 'd' && this.mode === 'prompt' && this.line === '' && this.depth > 0) {
+				// Control d leaves a nested shell (inferred from login's help).
+				this.depth--;
+				this.write('\n');
+				this.showPrompt();
+			} else if (letter === 'd' && this.mode === 'prompt' && this.line === '' && this.options.onExit) {
+				const onExit = this.options.onExit;
+				this.stop();
+				onExit();
+			} else if (letter === 'c') {
+				// Break: abandon the line (inferred).
+				this.write('\n');
+				if (this.mode === 'helpTopic') this.endHelp();
+				else this.showPrompt();
+			}
+			return;
+		}
+		if (key === 'Enter') {
+			const line = this.line;
+			this.line = '';
+			this.write('\n');
+			if (this.mode === 'prompt') {
+				this.mode = 'busy';
+				if (line.trim()) this.execute(line);
+				if (this.mode === 'busy') this.showPrompt();
+			} else if (this.mode === 'stdin') {
+				this.stdinLines.push(line);
+				this.render();
+			} else {
+				this.helpTopicEntered(line);
+			}
+			return;
+		}
+		if (key === 'Backspace' || key === 'Rubout') {
+			if (this.line.length > 0) {
+				this.line = this.line.slice(0, -1);
+				this.backspace();
+				this.render();
+			}
+			return;
+		}
+		if (key === 'Tab') key = ' ';
+		if (key.length === 1 && !event.metaKey && !event.altKey) {
+			if (this.line.length >= 200) return;
+			this.line += key;
+			if (this.mode === 'helpTopic') this.write(key, { inverse: true });
+			else this.write(key);
+			this.render();
+		}
+	}
+
+	backspace() {
+		if (this.col === 0 && this.row > 0) {
+			this.row--;
+			this.col = QNX_COLS;
+		}
+		this.col--;
+		const inverse = this.mode === 'helpTopic';
+		this.grid[this.row][this.col] = { ch: ' ', inverse, underline: false };
+	}
+
+	// ----- Command lines --------------------------------------------------
+
+	// Split a command line into words. Double quotes keep spaces in a word.
+	tokenize(line) {
+		const words = [];
+		let word = null;
+		let quoted = false;
+		for (const ch of line) {
+			if (ch === '"') {
+				quoted = !quoted;
+				if (word === null) word = '';
+				continue;
+			}
+			if (!quoted && (ch === ' ' || ch === '\t')) {
+				if (word !== null) words.push(word);
+				word = null;
+				continue;
+			}
+			word = (word || '') + ch;
+		}
+		if (word !== null) words.push(word);
+		return words;
+	}
+
+	// Run one command line: words, redirection (> >> <), pipes (|) and a
+	// trailing & (run "in the background", which here just runs it).
+	execute(line, stdin = null) {
+		const stages = line.split('|');
+		let input = stdin;
+		for (let i = 0; i < stages.length; i++) {
+			const last = i === stages.length - 1;
+			const result = this.runStage(stages[i], input, !last);
+			if (result === undefined) return;           // waiting for keyboard input
+			input = result;
+		}
+	}
+
+	runStage(text, stdin, captureOutput) {
+		let words = this.tokenize(text.replace(/&\s*$/, ''));
+		let outFile = null;
+		let append = false;
+		let inFile = null;
+		const rest = [];
+		for (const word of words) {
+			if (word.startsWith('>>')) { outFile = word.slice(2); append = true; }
+			else if (word.startsWith('>')) { outFile = word.slice(1); append = false; }
+			else if (word.startsWith('<')) inFile = word.slice(1);
+			else rest.push(word);
+		}
+		words = rest;
+		if (words.length === 0) return '';
+		const name = words[0];
+		const args = words.slice(1);
+
+		if (inFile !== null) {
+			const node = this.fs.lookup(inFile, this.cwd);
+			if (!node || node.isDir) {
+				this.write(inFile + ' : unable to match file\n');
+				return '';
+			}
+			stdin = this.textOf(node);
+		}
+
+		const command = this.findCommand(name);
+		if (!command) {
+			this.write(command === null ? 'Not available\n' : 'Cmd not found\n');
+			return '';
+		}
+
+		// Output goes to the screen, a file or the next command in a pipe.
+		const buffer = [];
+		const redirect = outFile !== null || captureOutput;
+		const out = redirect ? (s) => buffer.push(s) : (s) => this.write(s);
+		const io = { out, stdin, err: (s) => this.write(s) };
+
+		const commandNeedsKeyboard = command.readsStdin && stdin === null && command.readsStdin(args);
+		if (commandNeedsKeyboard) {
+			// Collect lines until Control d, then run the command on them.
+			this.mode = 'stdin';
+			this.stdinLines = [];
+			this.stdinThen = (lines) => {
+				const input = lines.map((l) => l + '\x1e').join('');
+				this.mode = 'busy';
+				io.stdin = input;
+				command.run.call(this, args, io);
+				if (outFile !== null) this.writeRedirect(outFile, buffer.join(''), append);
+			};
+			this.render();
+			return undefined;
+		}
+
+		command.run.call(this, args, io);
+		if (outFile !== null) {
+			this.writeRedirect(outFile, buffer.join(''), append);
+			return '';
+		}
+		return buffer.join('');
+	}
+
+	endStdin() {
+		const lines = this.stdinLines;
+		const then = this.stdinThen;
+		this.stdinLines = null;
+		this.stdinThen = null;
+		then(lines);
+		if (this.mode === 'busy') this.showPrompt();
+	}
+
+	writeRedirect(path, text, append) {
+		const data = text.replace(/\n/g, '\x1e');
+		const target = this.fs.lookup(path, this.cwd);
+		const date = QnxFileSystem.now(this.clockOffset);
+		if (!this.isRoot || (target && target.isDir)) {
+			this.write(path + ' : permission denied\n');
+			return;
+		}
+		if (target) {
+			this.fs.setData(target, (append ? this.textOf(target) : '') + data, date);
+			return;
+		}
+		const place = this.fs.parentFor(path, this.cwd);
+		if (!place) {
+			this.write(path + ' : permission denied\n');
+			return;
+		}
+		this.fs.setData(this.fs.newFile(place.dir, place.name, date), data, date);
+	}
+
+	// Find a command: built into the shell, or a file on the search path.
+	// Returns the command, undefined if there is no such file, or null if the
+	// file exists but the simulator doesn't run it.
+	findCommand(name) {
+		const table = this.commandTable();
+		if (QnxShell.BUILTINS.has(name)) return table[name];
+		let node = null;
+		if (name.includes('/') || name.includes(':')) {
+			node = this.fs.lookup(name, this.cwd);
+		} else {
+			for (const dir of this.path.split('!').slice(1, -1)) {
+				node = this.fs.lookup(dir + name, this.cwd);
+				if (node && !node.isDir) break;
+				node = null;
+			}
+		}
+		if (!node || node.isDir) return undefined;
+		const base = node.name;
+		const known = table[base];
+		// Only the real commands' files run the simulated commands.
+		const inPlace = node.parent && ['/cmds', '/util'].includes(node.parent.path);
+		return known && inPlace ? known : null;
+	}
+
+	// Text of a file as it would print: RS ends a line.
+	textOf(node) {
+		return node.data || '';
+	}
+
+	textLines(data) {
+		const lines = this.decodeText(data).split('\n');
+		if (lines[lines.length - 1] === '') lines.pop();
+		return lines;
+	}
+
+	// ICON text: RS (0x1E) ends a line; 0x19 + accent + letter is an accented
+	// letter (icon-emu's host text conversion); other bytes are code page 437.
+	decodeText(data) {
+		const accents = { 0x41: '̀', 0x42: '́', 0x43: '̂', 0x44: '̃', 0x48: '̈', 0x4B: '̧' };
+		let out = '';
+		for (let i = 0; i < data.length; i++) {
+			const c = data.charCodeAt(i);
+			if (c === 0x1E || c === 0x0A) out += '\n';
+			else if (c === 0x0D) continue;
+			else if (c === 0x19 && i + 2 < data.length && accents[data.charCodeAt(i + 1)]) {
+				out += (data[i + 2] + accents[data.charCodeAt(i + 1)]).normalize('NFC');
+				i += 2;
+			} else if (c >= 0x80 && typeof CP437_TO_UNICODE !== 'undefined') out += String.fromCharCode(CP437_TO_UNICODE[c]);
+			else if (c < 0x20 || c === 0x7F) out += ' ';
+			else out += data[i];
+		}
+		return out;
+	}
+
+	// Files matching a name that may hold * and ? in its last part.
+	match(pattern) {
+		const slash = pattern.lastIndexOf('/');
+		const last = pattern.slice(slash + 1);
+		if (!/[*?]/.test(last)) {
+			const node = this.fs.lookup(pattern, this.cwd);
+			return node ? [{ node, name: pattern }] : [];
+		}
+		const dirPath = slash >= 0 ? pattern.slice(0, slash + 1) : '';
+		const dir = dirPath ? this.fs.lookup(dirPath, this.cwd) : this.cwd;
+		if (!dir || !dir.isDir) return [];
+		const re = this.globToRegExp(last);
+		return dir.children.filter((c) => !c.isDir && re.test(c.name))
+			.sort((a, b) => this.compare(a.name, b.name))
+			.map((node) => ({ node, name: dirPath + node.name }));
+	}
+
+	globToRegExp(glob) {
+		const body = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+		return new RegExp('^' + body + '$');
+	}
+
+	compare(a, b) {
+		return a < b ? -1 : a > b ? 1 : 0;
+	}
+
+	formatDate(date) {
+		if (!date || (date.y === 1980 && date.mo === 1 && date.d === 1)) return ' 0-----80';
+		return `${pad(date.d, 2)}-${QNX_MONTHS[date.mo - 1]}-${two(date.y % 100)}`;
+	}
+
+	formatTime12(date) {
+		const h = date ? date.h : 0;
+		const mi = date ? date.mi : 0;
+		return `${pad(h % 12 || 12, 2)}:${two(mi)}${h >= 12 ? 'pm' : 'am'}`;
+	}
+
+	longDate(date) {
+		return `${QNX_LONG_MONTHS[date.mo - 1]} ${pad(date.d, 2)} ${pad(date.y, 4)}    ` +
+			`${pad(date.h % 12 || 12, 2)}:${two(date.mi)}:${two(date.s)} ${date.h >= 12 ? 'pm' : 'am'}`;
+	}
+
+	letters(bits, dir) {
+		// files +v shows the five permission letters highest bit first.
+		const table = dir ? [[0x10, 'm'], [0x08, 'b'], [0x04, 'c'], [0x02, '-'], [0x01, 'r']]
+			: [[0x10, 'm'], [0x08, 'e'], [0x04, 'a'], [0x02, 'w'], [0x01, 'r']];
+		return table.map(([bit, c]) => (bits & bit ? c : '-')).join('');
+	}
+
+	// ----- Commands -----------------------------------------------------
+
+	commandTable() {
+		if (QnxShell.commands) return QnxShell.commands;
+		const usage = (version, text) => function (args, io) {
+			if (version) io.out(version + '\n');
+			io.out(text + '\n');
+		};
+		QnxShell.commands = {
+			// Built into the shell
+			cd: { run: QnxShell.prototype.cmdCd },
+			type: { run(args, io) { io.out(args.join(' ') + '\n'); } },
+			stype: { run(args, io) { io.out(args.join(' ') + ' '); } },
+			path: { run: QnxShell.prototype.cmdPath },
+			pri: { run() {} },
+			exit: { run: QnxShell.prototype.cmdExit },
+			// In /cmds
+			apb: { run: QnxShell.prototype.cmdApb },
+			cat: { run: QnxShell.prototype.cmdCat, readsStdin: (args) => args.length === 0 },
+			chattr: { run: QnxShell.prototype.cmdChattr },
+			copy: { run: QnxShell.prototype.cmdCopy, readsStdin: (args) => args.length === 0 },
+			date: { run: QnxShell.prototype.cmdDate },
+			drel: { run: QnxShell.prototype.cmdDrel },
+			dump: { run: QnxShell.prototype.cmdDump },
+			echo: { run(args, io) { io.out(args.join(' ') + '\n'); } },
+			files: { run: QnxShell.prototype.cmdFiles },
+			frel: { run: QnxShell.prototype.cmdFrel },
+			logoff: { run: QnxShell.prototype.cmdLogoff },
+			ls: { run: QnxShell.prototype.cmdLs },
+			mkdir: { run: QnxShell.prototype.cmdMkdir },
+			pwd: { run(args, io) { io.out('[1]1:' + this.cwd.path + '\n'); } },
+			query: { run: QnxShell.prototype.cmdQuery },
+			search: { run: QnxShell.prototype.cmdSearch },
+			sh: { run() { this.depth++; } },
+			size: { run: QnxShell.prototype.cmdSize },
+			sort: { run: QnxShell.prototype.cmdSort, readsStdin: (args) => !args.some((a) => !/^[+\-]|=/.test(a)) },
+			task: { run: QnxShell.prototype.cmdTask },
+			wc: { run: QnxShell.prototype.cmdWc, readsStdin: (args) => !args.some((a) => !a.startsWith('-')) },
+			who: { run: QnxShell.prototype.cmdWho },
+			zap: { run: QnxShell.prototype.cmdZap },
+			// In /util
+			help: { run: QnxShell.prototype.cmdHelp },
+			house: { run: QnxShell.prototype.cmdHouse }
+		};
+		return QnxShell.commands;
+	}
+
+	// apb: an all-points bulletin to every monitor on the network, shown the
+	// next time each user's shell gives its prompt. Here the network is this
+	// workstation, so it appears at the next prompt (seen on 4.10.05:
+	// "** APB (11:37): test one **" right after sending). A later apb
+	// replaces one not yet shown. The hour is assumed to be 24-hour.
+	cmdApb(args, io) {
+		const text = args.join(' ');
+		if (text.length > 63) return io.out('APB: Message is too long.\n');
+		const t = QnxFileSystem.now(this.clockOffset);
+		QnxShell.pendingApb = `** APB (${t.h}:${two(t.mi)}): ${text ? text + ' ' : ''}**`;
+	}
+
+	cmdCd(args) {
+		if (args.length === 0) {
+			this.cwd = this.home;
+			return;
+		}
+		const node = this.fs.lookup(args[0], this.cwd);
+		if (!node || !node.isDir) this.write('cd failed\n');
+		else this.cwd = node;
+	}
+
+	cmdPath(args, io) {
+		if (args[0] === '?') io.out('path ' + this.path + '\n');
+		else this.path = args.length ? args[0] : QNX_DEFAULT_PATH;
+	}
+
+	cmdExit() {
+		if (this.depth > 0) this.depth--;
+	}
+
+	cmdLs(args, io) {
+		const use = () => io.out('use: ls [directory] [+modified] [-sort] [p=pattern]\n');
+		let dirName = null;
+		let sort = true;
+		let pattern = null;
+		for (let i = 0; i < args.length; i++) {
+			const a = args[i];
+			if (/^\+m/.test(a)) continue;
+			if (/^-s/.test(a)) sort = false;
+			else if (a.startsWith('p=')) {
+				if (pattern !== null) return io.out('LS: multiple patterns specified.\n');
+				pattern = this.globToRegExp(a.slice(2));
+			} else if (i === 0 && !/^[+\-]/.test(a)) dirName = a;
+			else return use();
+		}
+		const dir = dirName === null ? this.cwd : this.fs.lookup(dirName, this.cwd);
+		if (!dir) return io.out(dirName + ': Unable to open\n');
+		if (!dir.isDir) return io.out('[1]1:' + dir.path + ' : permission denied\n');
+		let entries = dir.children.filter((c) => !pattern || pattern.test(c.name));
+		if (sort) entries = [...entries].sort((a, b) => this.compare(a.name, b.name));
+		const cells = entries.map((c) => ((c.isDir ? '+' : ' ') + c.name).padEnd(17) + ' ');
+		const rows = Math.ceil(cells.length / 4);
+		for (let r = 0; r < rows; r++) {
+			let line = '';
+			for (let c = 0; c < 4; c++) {
+				const cell = cells[c * rows + r];
+				if (cell) line += cell;
+			}
+			io.out(line.trimEnd() + '\n');
+		}
+	}
+
+	cmdCat(args, io) {
+		if (args.length === 0) {
+			io.out(this.decodeText(io.stdin || ''));
+			return;
+		}
+		for (const arg of args) {
+			if (arg.startsWith('-') || arg.startsWith('+')) {
+				io.err(arg + ' : bad pathname\n');
+				continue;
+			}
+			const found = this.match(arg);
+			if (found.length === 0 || found.some((f) => f.node.isDir && !/[*?]/.test(arg))) {
+				io.err(arg + ' : unable to match file\n');
+				continue;
+			}
+			for (const { node } of found) io.out(this.decodeText(this.textOf(node)));
+		}
+	}
+
+	cmdCopy(args, io) {
+		const options = args.filter((a) => /^[+\-]/.test(a));
+		for (const option of options) {
+			if (!/^(-d|\+p)/.test(option)) return io.out(option + ' - Invalid option\n');
+		}
+		const names = args.filter((a) => !/^[+\-]/.test(a));
+		if (names.length === 0) return io.out(this.decodeText(io.stdin || ''));
+		const from = this.fs.lookup(names[0], this.cwd);
+		if (!from || from.isDir) return io.err(names[0] + ' : unable to match file\n');
+		if (names.length === 1) return io.out(this.decodeText(this.textOf(from)));
+		const to = this.fs.lookup(names[1], this.cwd);
+		const date = options.some((o) => o.startsWith('-d')) ? QnxFileSystem.now(this.clockOffset) : from.date;
+		if (!this.isRoot || (to && to.isDir)) {
+			return io.err('[1]1:' + (to ? to.path : names[1]) + ' : permission denied\n');
+		}
+		if (to) return this.fs.setData(to, this.textOf(from), date);
+		const place = this.fs.parentFor(names[1], this.cwd);
+		if (!place) return io.err(names[1] + ' : permission denied\n');
+		const node = this.fs.newFile(place.dir, place.name, date);
+		this.fs.setData(node, this.textOf(from), date);
+		node.size = from.size;
+		node.blocks = from.blocks;
+		node.partial = from.partial;
+	}
+
+	cmdZap(args, io) {
+		if (args.length === 0) return io.out('[1.2]\nuse: zap file\n');
+		for (const arg of args) {
+			const node = this.fs.lookup(arg, this.cwd);
+			if (!node || !node.parent) {
+				io.out(arg + ' : unable to match file\n');
+			} else if (!this.isRoot) {
+				io.out('ZAP: unable to zap\n');
+			} else {
+				// zap removes a directory too, with everything in it (seen on 4.10.05).
+				node.parent.remove(node);
+				if (this.cwd === node || this.fs.partsOf(this.cwd).join('/').startsWith(this.fs.partsOf(node).join('/') + '/')) {
+					this.cwd = node.parent;
+				}
+				io.out(arg + ': file zapped\n');
+			}
+		}
+	}
+
+	cmdFrel(args, io) {
+		if (args.length === 0) return io.out('[1.2]\nuse: frel file [file]*\n');
+		// frel frees unused blocks at the end of a file: nothing to show.
+		for (const arg of args) {
+			if (!this.fs.lookup(arg, this.cwd)) io.out(arg + ' : unable to match file\n');
+		}
+	}
+
+	cmdDrel(args, io) {
+		if (args.length !== 1) return io.out('use: drel directory\n');
+		const node = this.fs.lookup(args[0], this.cwd);
+		if (!node || !node.isDir) return io.out(args[0] + ' : unable to match file\n');
+		if (node === this.cwd) return io.out('You may not specify your current directory\n');
+		if (node.children.length > 0) return io.out('Directory is NOT empty. Release all substructure first\n');
+		if (!this.isRoot || !node.parent) return io.out(args[0] + ' : permission denied\n');
+		node.parent.remove(node);
+	}
+
+	cmdMkdir(args, io) {
+		if (args.length === 0 || args.length > 2) return io.out('[1.2]\nuse: mkdir directory [size]\n');
+		const place = this.fs.parentFor(args[0], this.cwd);
+		if (!this.isRoot || !place || place.dir.child(place.name)) {
+			return io.out(args[0] + ' : permission denied\n');
+		}
+		const dir = place.dir.add(new QnxNode(place.name, true));
+		dir.date = QnxFileSystem.now(this.clockOffset);
+		dir.first = this.fs.nextFirst++;
+		dir.attr = 0x3F;
+		dir.groupPerms = 0x01;
+		dir.otherPerms = 0x01;
+	}
+
+	cmdSize(args, io) {
+		if (args.length === 0) return io.out('use: size [file | x=file]*\n');
+		let total = 0;
+		let count = 0;
+		for (const arg of args) {
+			const found = arg.startsWith('x=') ? [] : this.match(arg);
+			if (found.length === 0) {
+				io.out(arg + ' : unable to match file\n');
+				continue;
+			}
+			for (const { node, name } of found) {
+				io.out(`${pad(node.size, 8)} chars in file: ${name}\n`);
+				total += node.size;
+				count++;
+			}
+		}
+		if (count > 1) io.out(`Total: ${pad(total, 8)} chars\n`);
+	}
+
+	cmdWc(args, io) {
+		const names = args.filter((a) => !a.startsWith('-'));
+		const show = {
+			chars: !args.some((a) => a.startsWith('-c')),
+			words: !args.some((a) => a.startsWith('-w')),
+			lines: !args.some((a) => a.startsWith('-l'))
+		};
+		const totals = [0, 0, 0];
+		const report = (data, label) => {
+			const counts = [data.length, (this.decodeText(data).match(/\S+/g) || []).length,
+				(data.match(/[\x1e\n]/g) || []).length];
+			counts.forEach((n, i) => { totals[i] += n; });
+			io.out(this.wcLine(counts, show) + ' in file: ' + label + '\n');
+		};
+		if (names.length === 0) {
+			report(io.stdin || '', 'stdin');
+			return;
+		}
+		let count = 0;
+		for (const name of names) {
+			const found = this.match(name);
+			if (found.length === 0) {
+				io.out(name + ' : unable to match file\n');
+				continue;
+			}
+			for (const { node, name: label } of found) {
+				report(this.textOf(node), label);
+				count++;
+			}
+		}
+		if (count > 0) io.out('Total: ' + this.wcLine(totals, show) + '\n');
+	}
+
+	wcLine([chars, words, lines], show) {
+		const parts = [];
+		if (show.chars) parts.push(pad(chars, 7) + ' characters');
+		if (show.words) parts.push(pad(words, 7) + ' words');
+		if (show.lines) parts.push(pad(lines, 7) + ' lines');
+		return parts.join(' ');
+	}
+
+	cmdSort(args, io) {
+		const names = args.filter((a) => !/^[+\-]/.test(a) && !a.includes('='));
+		let data = io.stdin || '';
+		if (names.length > 1) return io.out(`SORT: ${names[1]} : you may only specify one sort file.\n`);
+		if (names.length === 1) {
+			const node = this.fs.lookup(names[0], this.cwd);
+			if (!node || node.isDir) return io.out(names[0] + ' : unable to match file\n');
+			data = this.textOf(node);
+		}
+		const reverse = args.includes('+r') || args.includes('+reverse');
+		const fold = args.some((a) => /^\+f/.test(a));
+		// Leading blanks are ignored (seen on 4.10.05).
+		const key = (line) => {
+			const k = line.replace(/^\s+/, '');
+			return fold ? k.toLowerCase() : k;
+		};
+		const lines = this.textLines(data).sort((a, b) => this.compare(key(a), key(b)));
+		if (reverse) lines.reverse();
+		io.out(lines.map((l) => l + '\n').join(''));
+	}
+
+	cmdDump(args, io) {
+		if (args.length === 0) return io.out('use: dump file [start [end]]\n                 dec   dec\n');
+		const node = this.fs.lookup(args[0], this.cwd);
+		if (!node || node.isDir) return io.out(args[0] + ' : unable to match file\n');
+		const data = this.textOf(node);
+		const start = args[1] !== undefined ? Number(args[1]) : 0;
+		const end = args[2] !== undefined ? Number(args[2]) : data.length - 1;
+		if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) {
+			return io.out('DUMP: Invalid offset specified.\n');
+		}
+		for (let offset = start - (start % 16); offset <= end && offset < data.length; offset += 16) {
+			let hex = '';
+			let text = '';
+			for (let i = offset; i < offset + 16; i++) {
+				if (i < start || i > end || i >= data.length) {
+					hex += '   ';
+					continue;
+				}
+				const c = data.charCodeAt(i);
+				hex += ' ' + c.toString(16).toUpperCase().padStart(2, '0');
+				text += c >= 0x20 && c < 0x7F ? data[i] : '.';
+			}
+			io.out(`${String(offset).padStart(4, '0')}: ${hex} ${text}`.trimEnd() + '\n');
+		}
+	}
+
+	cmdDate(args, io) {
+		if (args.length > 0) {
+			if (args.some((a) => !/^[0-9]+$/.test(a) && !/^(am|pm)$/i.test(a) && !QnxShell.monthIndex(a))) {
+				return io.out('DATE: Numbers may only contain the digits 0-9.\n      Separate each (hour, min ...) by a space\n');
+			}
+			if (!this.isRoot) return io.out('DATE: permission denied\n');   // inferred: "Only Site Administrators can change the date"
+			const now = new Date(Date.now() + this.clockOffset);
+			const ampm = args.find((a) => /^(am|pm)$/i.test(a));
+			const n = args.filter((a) => a !== ampm);
+			const day = Number(n[0]);
+			const month = n[1] === undefined ? now.getMonth() + 1 : (QnxShell.monthIndex(n[1]) || Number(n[1]));
+			let year = n[2] === undefined ? now.getFullYear() : Number(n[2]);
+			if (year < 100) year += 1900;
+			let hour = n[3] === undefined ? now.getHours() : Number(n[3]);
+			const min = n[4] === undefined ? now.getMinutes() : Number(n[4]);
+			const sec = n[5] === undefined ? now.getSeconds() : Number(n[5]);
+			if (day < 1 || day > 31) return io.out('DATE: Invalid day\n');
+			if (month < 1 || month > 12) return io.out('DATE: Invalid month\n');
+			if (year < 1980 || year > 1995) return io.out('DATE: Invalid year\n');
+			if (hour > 23) return io.out('DATE: Invalid hour\n');
+			if (min > 59) return io.out('DATE: Invalid minute\n');
+			if (sec > 59) return io.out('DATE: Invalid second\n');
+			if (ampm && /pm/i.test(ampm) && hour < 12) hour += 12;
+			if (ampm && /am/i.test(ampm) && hour === 12) hour = 0;
+			this.clockOffset = new Date(year, month - 1, day, hour, min, sec).getTime() - Date.now();
+			QnxShell.clockOffset = this.clockOffset;
+			return;
+		}
+		const t = QnxFileSystem.now(this.clockOffset);
+		io.out(`${pad(t.d, 2)}-${QNX_MONTHS[t.mo - 1]}-${two(t.y % 100)} ${pad(t.h % 12 || 12, 2)}:${two(t.mi)}:${two(t.s)} ${t.h >= 12 ? 'pm' : 'am'}\n`);
+	}
+
+	static monthIndex(word) {
+		const i = QNX_MONTHS.findIndex((m) => word.toLowerCase().startsWith(m.toLowerCase()));
+		return i >= 0 && word.length >= 3 ? i + 1 : 0;
+	}
+
+	cmdFiles(args, io) {
+		let dirName = null;
+		const opts = { current: false, dirs: false, sort: true, verbose: false, terse: false, pattern: null };
+		for (const a of args) {
+			if (/^\+c/.test(a)) opts.current = true;
+			else if (/^\+d/.test(a)) opts.dirs = true;
+			else if (/^\+m/.test(a)) continue;
+			else if (/^-s/.test(a)) opts.sort = false;
+			else if (/^-u/.test(a)) continue;
+			else if (/^\+v/.test(a)) opts.verbose = true;
+			else if (/^-v/.test(a)) opts.terse = true;
+			else if (a.startsWith('p=')) opts.pattern = this.globToRegExp(a.slice(2));
+			else if (!/^[+\-]/.test(a) && dirName === null) dirName = a;
+			else return io.out(`FILES ${a} : unknown option\n`);
+		}
+		const dir = dirName === null ? this.cwd : this.fs.lookup(dirName, this.cwd);
+		if (!dir || !dir.isDir) return io.out((dirName || '') + ': Unable to open\n');
+		const prefix = dirName === null ? '' : (dirName.endsWith('/') ? dirName : dirName + '/');
+		let blocks = 0;
+		let count = 0;
+		if (!opts.terse) {
+			io.out(opts.verbose
+				? ' Blks  X Loc   Grp Mem Attr   G-Perm-O    Date      Time Name\n'
+				: ' Blks  Date      Time   Name\n');
+		}
+		const show = (node, name) => {
+			blocks += node.blocks;
+			count++;
+			if (opts.terse) return io.out(name + '\n');
+			if (opts.verbose) {
+				const d = node.date;
+				io.out(`${pad(node.blocks, 5)} ${pad(1, 2)} ${node.first.toString(16).toUpperCase().padStart(5, '0')} ` +
+					`${pad(node.group, 3)} ${pad(node.member, 3)} ${this.letters(node.attr, node.isDir)} ` +
+					`${this.letters(node.groupPerms, node.isDir)} ${this.letters(node.otherPerms, node.isDir)} ` +
+					`${this.formatDate(d)} ${pad(d ? d.h : 0, 2)}:${two(d ? d.mi : 0)} ${name}\n`);
+			} else {
+				io.out(`${pad(node.blocks, 5)} ${this.formatDate(node.date)} ${this.formatTime12(node.date)} ${name}\n`);
+			}
+		};
+		const walk = (node, rel) => {
+			let children = node.children;
+			if (opts.sort) children = [...children].sort((a, b) => this.compare(a.name, b.name));
+			for (const c of children) {
+				if (c.isDir !== opts.dirs) continue;
+				if (opts.pattern && !opts.pattern.test(c.name)) continue;
+				show(c, prefix + rel + c.name);
+			}
+			if (opts.current) return;
+			for (const c of children) if (c.isDir) walk(c, rel + c.name + '/');
+		};
+		walk(dir, '');
+		if (!opts.terse) io.out(`Total blocks: ${blocks}   Total files: ${count}\n`);
+	}
+
+	cmdChattr(args, io) {
+		const options = args.filter((a) => /^[+\-]|=/.test(a));
+		const names = args.filter((a) => !/^[+\-]|=/.test(a));
+		if (options.length === 0 || names.length === 0) {
+			io.out('[1.2]\n' +
+				'use: chattr filename* [+date]  [g=group] [m=member] [n=name]\n' +
+				'                      [s=stat] [a=attr]  [p=attr]   [pg=attr] [po=attr]\n' +
+				'     where: stat = [+|-][bmu]\n' +
+				'     where: attr = [+|-][rwaem]  - file\n' +
+				'                   [+|-][rcbm]   - directory\n');
+			return;
+		}
+		for (const name of names) {
+			const node = this.fs.lookup(name, this.cwd);
+			if (!node) {
+				io.out(name + ' : unable to match file\n');
+				continue;
+			}
+			if (!this.isRoot) {
+				io.out('CHATTR: unable to change (w)\n');
+				continue;
+			}
+			for (const option of options) {
+				const m = /^(a|p|pg|po)=([+\-]?)([a-z]+)$/.exec(option);
+				if (option === '+date' || option === '+d') {
+					node.date = QnxFileSystem.now(this.clockOffset);
+					continue;
+				}
+				if (!m) {
+					if (/^n=/.test(option)) {
+						const newName = option.slice(2);
+						if (node.parent.child(newName)) io.out('CHATTR: filename already exists\n');
+						else node.name = newName;
+						continue;
+					}
+					if (/^[gms]=/.test(option)) continue;
+					return io.out('CHATTR: unknown attribute\n');
+				}
+				const bitsFor = node.isDir ? { r: 0x01, c: 0x04, b: 0x08, m: 0x10 } : { r: 0x01, w: 0x02, a: 0x04, e: 0x08, m: 0x10 };
+				let bits = 0;
+				for (const ch of m[3]) {
+					if (!bitsFor[ch]) return io.out('CHATTR: unknown attribute\n');
+					bits |= bitsFor[ch];
+				}
+				const fields = { a: ['attr'], p: ['groupPerms', 'otherPerms'], pg: ['groupPerms'], po: ['otherPerms'] }[m[1]];
+				for (const field of fields) {
+					const keep = field === 'attr' ? node.attr & 0x20 : 0;
+					if (m[2] === '+') node[field] |= bits;
+					else if (m[2] === '-') node[field] = (node[field] & ~bits) | keep;
+					else node[field] = bits | keep;
+				}
+			}
+		}
+	}
+
+	cmdQuery(args, io) {
+		if (args.length === 0 || !/^\d+$/.test(args[0].replace(/^\[\d+\]/, ''))) {
+			return io.out('[1.2]\nuse: query drive_number [-address] [+display] [+hex]\n');
+		}
+		const total = this.fs.totalBlocks;
+		const free = this.fs.freeBlocks();
+		const used = total - free;
+		io.out(`${free} free, ${used} used of ${total} total blocks. (${Math.round(used * 100 / total)}% full)\n`);
+	}
+
+	cmdSearch(args, io) {
+		// Sets or shows the order disks are searched (not a text search).
+		if (args.length === 0) io.out('Disk search order is: [1] \n');   // inferred from search's messages
+	}
+
+	cmdWho(args, io) {
+		if (args.length === 0) return;   // prints nothing on a workstation (seen on 4.10.05)
+		const words = args.map((a) => a.toLowerCase());
+		if (!(words[0] === 'net' || (words[0] === 'am' && words[1] === 'i') || words[0] === '16')) {
+			if (!/^\d+$/.test(words[0])) {
+				return io.out('use: who  [-header] [+system]\n     who NET  [-h] [+s]\n     who AM I  [-h] [+s]\n     who node [node [..]]  [-h] [+s]\n');
+			}
+			return;
+		}
+		const t = this.loginTime;
+		if (!args.some((a) => /^-h/.test(a))) {
+			io.out('Node              User TTY Idle-Time  Sign-On-Time    Flags  Command\n');
+		}
+		io.out(`${pad(16, 4)} ${this.user.padStart(17)}  ${pad(0, 2)}  --:--:--  ${QNX_MONTHS[t.mo - 1]}-${two(t.d)} ` +
+			`${pad(t.h % 12 || 12, 2)}:${two(t.mi)} ${t.h >= 12 ? 'pm' : 'am'}  ----  who\n`);
+	}
+
+	cmdTask(args, io) {
+		// As listed on a 4.10.05 workstation just after login.
+		io.out([
+			'name            tid  state   pri  flags   grp usr tty blked father son  brother',
+			'task admin      0001 READY    1  PLA----- 255 255  0  ----   ----  ----  ----',
+			'fsys admin      0002 RECEIVE  4  PLA----- 255 255  0  0000   ----  ----  ----',
+			'dev admin       0003 RECEIVE  2  PLA----- 255 255  0  0000   ----  ----  ----',
+			'idle            0004 READY   15  PLA----- 255 255  0  ----   ----  030c  ----',
+			'net admin       0005 RECEIVE  3  PLA----- 255 255  0  0000   ----  ----  ----',
+			'/cmds/sh        0206 REPLY    8  P----E-- 255 255  0  0001   0004  220d  ----',
+			'/sys/timer      0507 RECEIVE  4  PLAC---- 255 255  0  0000   ----  ----  ----',
+			'/sys/speech     0e08 RECEIVE  4  ---C---- 255 255  0  0000   ----  ----  ----',
+			'/sys/env_mgr    0109 RECEIVE  4  P-AC---- 255 255  0  0000   ----  ----  ----',
+			'/sys/gtask      060a RECEIVE  4  ---C---- 255 255  0  0000   ----  ----  ----',
+			'/sys/sysint     010b RECEIVE  4  ---C---- 255 255  0  0000   ----  ----  ----',
+			'/sys/snap_admin 030c RECEIVE  8  ---C---- 255 255  0  1200   0004  ----  0206',
+			'/cmds/task      220d REPLY    8  -------- 255 255  0  0001   0206  ----  ----'
+		].join('\n') + '\n');
+	}
+
+	// ----- house --------------------------------------------------------
+
+	// House (programs/house.js) takes over the screen and comes back to
+	// this prompt when it ends. Without it, "Not available".
+	cmdHouse(args, io) {
+		if (typeof window.HouseProgram !== 'function') return io.out('Not available\n');
+		const manager = this.simulator.programManager;
+		const shell = this;
+		this.stop();
+		this.mode = 'house';
+		const house = new window.HouseProgram(this.simulator, {
+			user: this.user,
+			cwd: this.cwd.path,
+			onExit: () => {
+				house.stop && house.stop();
+				manager.currentProgram = shell;
+				shell.alive = true;
+				shell.clearGrid();
+				shell.showPrompt();
+			}
+		});
+		manager.currentProgram = house;
+		house.start();
+	}
+
+	// ----- logoff -------------------------------------------------------
+
+	cmdLogoff(args, io) {
+		if (args.length > 1 || (args.length === 1 && args[0] !== '-z')) {
+			return io.out('LOGOFF [2.00.00] - Logs you off the computer system\nSyntax: logoff [-z]\n');
+		}
+		const off = QnxFileSystem.now(this.clockOffset);
+		this.write(`LOGOFF  ${this.user} on tty 0 node 16\n`);
+		this.write(`On  at ${this.longDate(this.loginTime)}\n`);
+		this.write(`Off at ${this.longDate(off)}\n`);
+		if (args[0] !== '-z') this.write('---- Hold down the Control/CTRL key and press z to login ----\n');
+		this.mode = 'logoff';
+		this.render();
+		// The workstation shows its login screen again after a few seconds
+		// (seen in icon-emu), or at once with Control z.
+		this.later(() => this.finishLogoff(), 3000);
+	}
+
+	finishLogoff() {
+		if (!this.alive) return;
+		this.simulator.qnxLogoff();
+	}
+
+	// ----- help ---------------------------------------------------------
+
+	cmdHelp(args) {
+		this.helpTopic = args[0] || null;
+		this.mode = 'help';
+		this.openHelp(this.helpTopic);
+	}
+
+	helpFile(topic) {
+		const dir = this.fs.lookup('/help/qnx', this.fs.root);
+		if (!dir) return null;
+		const node = dir.child(topic || 'intro');
+		return node && !node.isDir && node.data !== null ? node.data : null;
+	}
+
+	// Each line of a help file is text, or ".op X Y": an option, drawn as X
+	// underlined followed by Y.
+	helpLines(data) {
+		return data.split('\x1e').map((line) => {
+			const m = /^\.op (\S*)( *)(.*)$/.exec(line);
+			if (!m) return [{ text: line }];
+			if (m[1] === '') return [{ text: m[3].trim() }];
+			return [{ text: m[1], underline: true }, { text: m[3].trimEnd() }];
+		});
+	}
+
+	openHelp(topic) {
+		const data = this.helpFile(topic);
+		if (data === null) {
+			if (!this.helpPages) {
+				// No help at all yet: help says so and ends.
+				this.write(topic ? `  ------    No help available on '${topic}'. Try again.    ------\n` : 'No help available.\n');
+				this.mode = 'busy';
+				return;
+			}
+			this.helpMessage = `  ------    No help available on '${topic}'. Try again.    ------`;
+			this.drawHelp();
+			return;
+		}
+		const lines = this.helpLines(data);
+		// The first line is the title; the rest show 20 to a page.
+		this.helpTitle = lines.shift().map((p) => p.text).join('').trim();
+		while (lines.length && lines[lines.length - 1].every((p) => !p.text.trim())) lines.pop();
+		this.helpPages = [];
+		for (let i = 0; i < lines.length; i += 20) this.helpPages.push(lines.slice(i, i + 20));
+		if (this.helpPages.length === 0) this.helpPages.push([]);
+		this.helpPage = 0;
+		this.helpMessage = null;
+		this.mode = 'help';
+		this.drawHelp();
+	}
+
+	drawHelp() {
+		this.clearGrid();
+		const inverseLine = (row, text) => {
+			this.row = row;
+			this.col = 0;
+			this.write(text.padEnd(QNX_COLS).slice(0, QNX_COLS), { inverse: true });
+		};
+		const count = ` ${this.helpPage + 1} of ${this.helpPages.length} `;
+		inverseLine(0, ('  HELP: ' + this.helpTitle).padEnd(QNX_COLS - count.length) + count);
+		this.helpPages[this.helpPage].forEach((parts, i) => {
+			this.row = 2 + i;
+			this.col = 2;
+			for (const part of parts) this.write(part.text.slice(0, QNX_COLS - this.col), { underline: part.underline });
+		});
+		let bar = '  Press:  ';
+		if (this.helpPage > 0) bar += ' b  for backward   ';
+		if (this.helpPage < this.helpPages.length - 1) bar += ' f  for forward   ';
+		bar += ' t  for topic   ';
+		bar += ' q  for quit       ';
+		inverseLine(22, this.helpMessage || bar);
+		this.row = 23;
+		this.col = 0;
+		this.render();
+	}
+
+	helpKey(key) {
+		const k = key.toLowerCase();
+		if (k === 'f' && this.helpPage < this.helpPages.length - 1) {
+			this.helpPage++;
+		} else if (k === 'b' && this.helpPage > 0) {
+			this.helpPage--;
+		} else if (k === 'q') {
+			return this.endHelp();
+		} else if (k === 't') {
+			this.mode = 'helpTopic';
+			this.line = '';
+			this.row = 23;
+			this.col = 0;
+			this.write('  Enter topic name: ', { inverse: true });
+			this.render();
+			return;
+		} else {
+			return;
+		}
+		this.helpMessage = null;
+		this.drawHelp();
+	}
+
+	helpTopicEntered(topic) {
+		this.mode = 'help';
+		if (topic.trim()) this.openHelp(topic.trim());
+		else this.drawHelp();
+	}
+
+	endHelp() {
+		this.helpPages = null;
+		this.clearGrid();
+		this.showPrompt();
+	}
+}
+
+// The shell is hidden: it opens on login only with ?qnx in the page address.
+QnxShell.enabled = () => new URLSearchParams(window.location.search).has('qnx');
+
+QnxShell.canLogin = (user, password) => !!QNX_USERS[user] && QNX_USERS[user].password === password;
+
+// House can open this shell from its QNX icon (options argument above).
+QnxShell.supportsHouse = true;
+
+// Shell-resident commands (sh's own), found without searching the path.
+QnxShell.BUILTINS = new Set(['cd', 'type', 'stype', 'path', 'pri', 'exit']);
+
+window.QnxShell = QnxShell;

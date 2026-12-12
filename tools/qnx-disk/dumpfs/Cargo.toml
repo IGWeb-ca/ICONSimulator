@@ -1,0 +1,8 @@
+[package]
+name = "dumpfs"
+version = "0.1.0"
+edition = "2021"
+description = "Copy every file out of a QNX 2 volume and list its directory entries"
+
+[dependencies]
+qnx2fs = "0.4"

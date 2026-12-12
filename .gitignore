@@ -8,6 +8,10 @@
 /js-dos/
 /vice/
 
+# The ICON hard disk's file tree and text files, for the hidden QNX command
+# line (period material; see QNX.md)
+/qnx/
+
 # Font files: the ICON's own fonts (the simulator falls back to a built-in font)
 # and the optional IBM VGA ROM font dump
 /fonts/*.bin

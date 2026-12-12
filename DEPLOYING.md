@@ -17,6 +17,8 @@ fonts/icon-*.bin             the ICON's own fonts       (not in the repository)
 fonts/IBM_VGA_8x16.bin       optional IBM VGA font      (not in the repository)
 js-dos/emulators/            js-dos 8 runtime           (not in the repository)
 vice/x64.js                  VICE.js C64 runtime        (not in the repository)
+qnx/icon-disk.json           ICON disk tree for the hidden QNX shell
+                                                        (not in the repository; QNX.md)
 software/                    period software, one folder per program
                                                         (not in the repository)
 ```
