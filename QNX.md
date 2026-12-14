@@ -29,7 +29,7 @@ binaries on the disk.
 `Cluster set to 1` and `.login` running; `ls` (four columns of 18, sorted
 column by column, `+` for directories, its usage message), `cd` (`^`, no
 argument for home, `cd failed`), `pwd` (`[1]1:/path`), `cat`, `copy`, `echo`,
-`type`, `stype`, `apb` (`** APB (11:37): message **` at the next prompt, "Message is too long." past 63 characters), `date` (display, and its digit error), `files` (plain, `+c`,
+`type`, `stype`, `apb` (`** APB (11:37): message **` at the next prompt, "Message is too long." past 63 characters), `p` (unprintable bytes as `\hh`), `locate` (the line editor's patterns, `name     3: line`, `c=`, `-v`, `+d`), `diff` (its line numbering, `+h`, the same-name and missing-file messages), `set_colour` (report, usage, errors, and the screen changing colour at once), `date` (display, and its digit error), `files` (plain, `+c`,
 `+d`, `+v`, `p=`, unknown option message), `size`, `wc`, `sort` (ignores
 leading blanks), `dump`, `mkdir`, `zap` (removes a directory too, even a full
 one), `drel`, `frel`, `query`, `chattr` (usage), `who` (prints nothing with
@@ -48,12 +48,15 @@ says so; on the real system it seemed to empty the path instead);
 **Simplified or not simulated:**
 - Programs on the disk that are not simulated answer `Not available` (a real
   shell message, used here for a different reason). That includes the editor,
-  House, Logo, BASIC, Pascal, `talk`, `ws`, `diff`, `led` and the other
+  House, Logo, BASIC, Pascal, `talk`, `ws`, `led` and the other
   administration tools.
 - The text console is the simulator's 24 lines of 80 columns in the ICON's
   `standard` font. The real console draws the ROM's 8×10 font on 26 rows.
-- The colours are the ROM default palette (F4F4) for both machines. Whether an
-  ICON 2 showed the same is not checked.
+- The colours start as the ROM default palette (F4F4) on both machines;
+  `set_colour` changes them until the page is reloaded. Whether an ICON 2
+  started with the same colours is not checked.
+- `diff +e` (line-editor scripts), `+m` and `s=` are accepted but give normal
+  output; `locate`'s `w=` and `x=` follow the help page, not a recording.
 - Changes to files last until the page is reloaded, not across visits.
 - Binary files: only their first 1,024 bytes are kept, so `cat` and `dump` of
   a program show its start only.

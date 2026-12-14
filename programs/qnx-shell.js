@@ -21,10 +21,14 @@ const QNX_LONG_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June',
 
 const QNX_COLS = 80;
 const QNX_ROWS = 24;
-// The ICON's ROM default palette, F4F4: white text on dark blue (icon-emu
-// docs/input_video.md; its renderer draws dark blue as #0000BB).
-const QNX_BACKGROUND = '#0000BB';
-const QNX_FOREGROUND = '#FFFFFF';
+// set_colour's 16 colours, choices 1 to 16, as icon-emu draws them
+// (docs/input_video.md). The ROM default palette, F4F4, is white (16) on
+// dark blue (5).
+const QNX_COLOURS = [null,
+	['black', '#000000'], ['dark red', '#AA0000'], ['dark green', '#009900'], ['dark yellow', '#AABB00'],
+	['dark blue', '#0000BB'], ['dark violet', '#990099'], ['dark turquoise', '#009999'], ['grey', '#999999'],
+	['dark grey', '#333333'], ['red', '#FF0000'], ['green', '#00FF00'], ['yellow', '#FFFF00'],
+	['blue', '#0000FF'], ['violet', '#FF00FF'], ['turquoise', '#00FFFF'], ['white', '#FFFFFF']];
 
 // The default search path, as sh holds it: the empty entry is the current directory.
 const QNX_DEFAULT_PATH = '!/cmds/!/util/!/user_cmds/!/dos_cmds/!!';
@@ -287,6 +291,15 @@ class QnxShell extends Program {
 		return this.user === 'root';
 	}
 
+	// The screen colours, set by set_colour; they last until the page is reloaded.
+	get background() {
+		return QNX_COLOURS[(QnxShell.colours || [5, 16])[0]][1];
+	}
+
+	get foreground() {
+		return QNX_COLOURS[(QnxShell.colours || [5, 16])[1]][1];
+	}
+
 	get prompt() {
 		return this.isRoot ? '$ ' : '% ';
 	}
@@ -364,7 +377,7 @@ class QnxShell extends Program {
 		if (!this.alive) return;
 		const ctx = this.ctx;
 		const h = TEXT_CELL_HEIGHT;
-		ctx.fillStyle = QNX_BACKGROUND;
+		ctx.fillStyle = this.background;
 		ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 		for (let r = 0; r < QNX_ROWS; r++) {
 			const cells = this.grid[r];
@@ -372,11 +385,11 @@ class QnxShell extends Program {
 				const cell = cells[c];
 				const x = c * 8;
 				const y = r * h;
-				let color = QNX_FOREGROUND;
+				let color = this.foreground;
 				if (cell.inverse) {
-					ctx.fillStyle = QNX_FOREGROUND;
+					ctx.fillStyle = this.foreground;
 					ctx.fillRect(x, y, 8, h);
-					color = QNX_BACKGROUND;
+					color = this.background;
 				}
 				if (cell.ch !== ' ') this.font.drawText80(cell.ch, x, y, color);
 				if (cell.underline) {
@@ -388,7 +401,7 @@ class QnxShell extends Program {
 		// The cursor: a solid block, as on the real console.
 		if (this.mode === 'prompt' || this.mode === 'stdin' || this.mode === 'helpTopic') {
 			const col = Math.min(this.col, QNX_COLS - 1);
-			ctx.fillStyle = QNX_FOREGROUND;
+			ctx.fillStyle = this.foreground;
 			ctx.fillRect(col * 8, this.row * h, 8, h);
 		}
 	}
@@ -644,6 +657,7 @@ class QnxShell extends Program {
 		const known = table[base];
 		// Only the real commands' files run the simulated commands.
 		const inPlace = node.parent && ['/cmds', '/util'].includes(node.parent.path);
+		if (known && inPlace) this.commandPath = node.path;
 		return known && inPlace ? known : null;
 	}
 
@@ -748,14 +762,17 @@ class QnxShell extends Program {
 			chattr: { run: QnxShell.prototype.cmdChattr },
 			copy: { run: QnxShell.prototype.cmdCopy, readsStdin: (args) => args.length === 0 },
 			date: { run: QnxShell.prototype.cmdDate },
+			diff: { run: QnxShell.prototype.cmdDiff },
 			drel: { run: QnxShell.prototype.cmdDrel },
 			dump: { run: QnxShell.prototype.cmdDump },
 			echo: { run(args, io) { io.out(args.join(' ') + '\n'); } },
 			files: { run: QnxShell.prototype.cmdFiles },
 			frel: { run: QnxShell.prototype.cmdFrel },
 			logoff: { run: QnxShell.prototype.cmdLogoff },
+			locate: { run: QnxShell.prototype.cmdLocate },
 			ls: { run: QnxShell.prototype.cmdLs },
 			mkdir: { run: QnxShell.prototype.cmdMkdir },
+			p: { run: QnxShell.prototype.cmdP, readsStdin: (args) => !args.some((a) => !a.startsWith('+')) },
 			pwd: { run(args, io) { io.out('[1]1:' + this.cwd.path + '\n'); } },
 			query: { run: QnxShell.prototype.cmdQuery },
 			search: { run: QnxShell.prototype.cmdSearch },
@@ -768,7 +785,8 @@ class QnxShell extends Program {
 			zap: { run: QnxShell.prototype.cmdZap },
 			// In /util
 			help: { run: QnxShell.prototype.cmdHelp },
-			house: { run: QnxShell.prototype.cmdHouse }
+			house: { run: QnxShell.prototype.cmdHouse },
+			set_colour: { run: QnxShell.prototype.cmdSetColour }
 		};
 		return QnxShell.commands;
 	}
@@ -1234,6 +1252,246 @@ class QnxShell extends Program {
 			'/sys/snap_admin 030c RECEIVE  8  ---C---- 255 255  0  1200   0004  ----  0206',
 			'/cmds/task      220d REPLY    8  -------- 255 255  0  0001   0206  ----  ----'
 		].join('\n') + '\n');
+	}
+
+	// ----- p, locate, diff, set_colour (recorded on 4.10.05 in icon-emu) -----
+
+	// p: a file on the screen. Bytes that don't print show as \hh; RS ends
+	// a line. +raw sends them as they are.
+	cmdP(args, io) {
+		const raw = args.some((a) => /^\+r/.test(a));
+		const names = args.filter((a) => !a.startsWith('+'));
+		if (names.length > 1 || args.some((a) => a.startsWith('+') && !/^\+r/.test(a))) {
+			return io.out('[1.2]\nuse: p [file] [+raw]\n');
+		}
+		let data = io.stdin || '';
+		if (names.length === 1) {
+			const node = this.fs.lookup(names[0], this.cwd);
+			if (!node) return io.out(names[0] + ' : unable to match file\n');
+			data = node.isDir ? '\0'.repeat(Math.min(node.children.length * 48 + 4, 200)) : this.textOf(node);
+		}
+		if (raw) return io.out(this.decodeText(data));
+		let out = '';
+		for (let i = 0; i < data.length; i++) {
+			const c = data.charCodeAt(i);
+			if (c === 0x1E) out += '\n';
+			else if (c >= 0x20 && c < 0x7F) out += data[i];
+			else out += '\\' + c.toString(16).toUpperCase().padStart(2, '0');
+		}
+		io.out(out);
+	}
+
+	// The line editor's patterns (locate's help): ^ $ . [abc] [a-z] [^abc],
+	// * after any of them, \ for a literal character, @(nn) for column nn.
+	ledPattern(pattern, dualCase) {
+		let re = '';
+		for (let i = 0; i < pattern.length; i++) {
+			const ch = pattern[i];
+			if (ch === '\\' && i + 1 < pattern.length) {
+				re += pattern[++i].replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+			} else if (ch === '[') {
+				const end = pattern.indexOf(']', i + 2);
+				if (end < 0) return null;
+				re += '[' + pattern.slice(i + 1, end) + ']';
+				i = end;
+			} else if (ch === '@' && pattern[i + 1] === '(') {
+				const end = pattern.indexOf(')', i);
+				const column = Number(pattern.slice(i + 2, end));
+				if (end < 0 || !Number.isInteger(column)) return null;
+				re += `(?<=^.{${Math.max(0, column - 1)}})`;
+				i = end;
+			} else if (ch === '^' && i === 0) re += '^';
+			else if (ch === '$' && i === pattern.length - 1) re += '$';
+			else if (ch === '.' || ch === '*') re += ch;
+			else re += ch.replace(/[+?^${}()|[\]\\\/]/g, '\\$&');
+		}
+		try {
+			return new RegExp(re, dualCase ? '' : 'i');
+		} catch (e) {
+			return null;
+		}
+	}
+
+	cmdLocate(args, io) {
+		const usage = () => io.out('[1.2]\nuse: locate "pattern" [file | x=file]* [+d] [w=while_pattern] [-v]\n' +
+			'                                       [c=context_lines]\n');
+		const dualCase = args.some((a) => /^\+d/.test(a));
+		const terse = args.some((a) => /^-v/.test(a));
+		const context = args.find((a) => a.startsWith('c='));
+		const whileArg = args.find((a) => a.startsWith('w='));
+		if (context && whileArg) return io.out("Can't use c= and w=\n");
+		const rest = args.filter((a) => !/^[+\-]/.test(a) && !/^[cw]=/.test(a));
+		if (rest.length < 2) return usage();
+		const pattern = this.ledPattern(rest[0], dualCase);
+		if (!pattern) return io.out('Bad pattern specified\n');
+		const whilePattern = whileArg ? this.ledPattern(whileArg.slice(2), dualCase) : null;
+		if (whileArg && !whilePattern) return io.out('Bad end pattern specified\n');
+		const lines = Math.max(1, context ? Number(context.slice(2)) || 1 : 1);
+		// Files named, and those listed in x= index files (files -v output: the
+		// name is the last word on each line).
+		const names = [];
+		for (const arg of rest.slice(1)) {
+			if (!arg.startsWith('x=')) {
+				names.push(arg);
+				continue;
+			}
+			const index = this.fs.lookup(arg.slice(2), this.cwd);
+			if (!index || index.isDir) {
+				io.out(arg.slice(2) + ' : unable to match file\n');
+				continue;
+			}
+			for (const line of this.textLines(this.textOf(index))) {
+				const words = line.trim().split(/\s+/);
+				const name = words[words.length - 1];
+				if (name && name.includes('/') && !/^(Name|blocks:)/.test(name)) names.push(name);
+			}
+		}
+		for (const name of names) {
+			const found = this.match(name).filter((f) => !f.node.isDir);
+			if (found.length === 0) {
+				io.out(name + ' : unable to match file\n');
+				continue;
+			}
+			for (const { node, name: label } of found) {
+				const text = this.textLines(this.textOf(node));
+				let shownTo = -1;
+				const show = (n) => {
+					if (n <= shownTo) return;
+					shownTo = n;
+					io.out((terse ? '' : `${label} ${pad(n + 1, 5)}: `) + text[n] + '\n');
+				};
+				for (let n = 0; n < text.length; n++) {
+					if (!pattern.test(text[n])) continue;
+					show(n);
+					if (whilePattern) {
+						while (n + 1 < text.length && whilePattern.test(text[n + 1])) show(++n);
+					} else {
+						for (let k = 1; k < lines && n + k < text.length; k++) show(n + k);
+					}
+				}
+			}
+		}
+	}
+
+	cmdDiff(args, io) {
+		const options = args.filter((a) => /^[+\-]/.test(a) || /^[rst]=/.test(a));
+		const names = args.filter((a) => !options.includes(a));
+		const has = (re) => options.some((o) => re.test(o));
+		if (names.length > 2) return io.out('DIFF: More than two files specified\n');
+		if (names.length < 2) return io.out('DIFF: Must specify 2 input files\n');
+		const resync = options.find((o) => o.startsWith('r='));
+		if (resync && !(Number(resync.slice(2)) > 0 && Number(resync.slice(2)) < 100)) {
+			return io.out('DIFF: Resynchronize= value must be >0 and <100\n      the default value is 2 \n');
+		}
+		// "diff a a" says this, with no name in front (seen on 4.10.05).
+		if (names[0] === names[1]) return io.out(': Same file name given for both files\n');
+		const nodes = names.map((n) => this.fs.lookup(n, this.cwd));
+		for (let i = 0; i < 2; i++) {
+			if (!nodes[i] || nodes[i].isDir) return io.out(names[i] + ' : unable to match file\n');
+		}
+		if (has(/^\+h/)) io.out(`Comparison of '${names[0]}' versus '${names[1]}'\n`);
+		const verbose = !has(/^-v/);
+		if (has(/^\+r/)) {
+			const [a, b] = nodes.map((n) => this.textOf(n));
+			if (a === b) return io.out('The files are identical\n');
+			io.out('The two files differ\nLoc     Char1  Char2\n');
+			const hex = (s, i) => s.charCodeAt(i).toString(16).toUpperCase().padStart(2, '0');
+			for (let i = 0; i < Math.min(a.length, b.length); i++) {
+				if (a[i] !== b[i]) io.out(`${String(i).padEnd(7)}  ${hex(a, i)}     ${hex(b, i)}\n`);
+			}
+			if (a.length !== b.length) io.out(`End of file on file ${a.length < b.length ? 1 : 2}\n`);
+			return;
+		}
+		const [a, b] = nodes.map((n) => this.textLines(this.textOf(n)));
+		const norm = (line) => {
+			let l = line;
+			if (has(/^-b/)) l = l.replace(/(\S)\s+/g, '$1 ');
+			if (has(/^-c/)) l = l.toLowerCase();
+			return l;
+		};
+		const hunks = this.diffLines(a.map(norm), b.map(norm));
+		if (hunks.length === 0) {
+			if (verbose) io.out('The given files compared equal\n');
+			return;
+		}
+		const range = (from, to) => (to - from > 1 ? `${from + 1},${to}` : `${to}`);
+		for (const h of hunks) {
+			const kind = h.a1 === h.a0 ? 'a' : h.b1 === h.b0 ? 'd' : 'c';
+			// An insertion or deletion names the line after it in the other file,
+			// or its last line at the end ("2a2", "6a7", "1,5d1" on 4.10.05).
+			const left = kind === 'a' ? String(Math.min(h.a0 + 1, a.length)) : range(h.a0, h.a1);
+			const right = kind === 'd' ? String(Math.min(h.b0 + 1, b.length)) : range(h.b0, h.b1);
+			io.out(`${left}${kind}${right}\n`);
+			for (let i = h.a0; i < h.a1; i++) io.out('< ' + a[i] + '\n');
+			for (let i = h.b0; i < h.b1; i++) io.out('> ' + b[i] + '\n');
+		}
+	}
+
+	// Changed regions between two lists of lines, from their longest common
+	// subsequence: each hunk replaces a[a0..a1) with b[b0..b1).
+	diffLines(a, b) {
+		const n = a.length;
+		const m = b.length;
+		const lcs = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+		for (let i = n - 1; i >= 0; i--) {
+			for (let j = m - 1; j >= 0; j--) {
+				lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+			}
+		}
+		const hunks = [];
+		let i = 0;
+		let j = 0;
+		let open = null;
+		const close = () => {
+			if (open) hunks.push({ ...open, a1: i, b1: j });
+			open = null;
+		};
+		while (i < n || j < m) {
+			if (i < n && j < m && a[i] === b[j]) {
+				close();
+				i++;
+				j++;
+			} else {
+				if (!open) open = { a0: i, b0: j };
+				if (j < m && (i >= n || lcs[i][j + 1] >= lcs[i + 1][j])) j++;
+				else i++;
+			}
+		}
+		close();
+		return hunks;
+	}
+
+	// set_colour: the screen's background and foreground (an ICON in 1 bit
+	// per pixel mode takes two colours).
+	cmdSetColour(args, io) {
+		const me = this.commandPath || '/util/set_colour';
+		const usage = () => {
+			const names = QNX_COLOURS.slice(1).map((c, i) => `${pad(i + 1, 2)}: ${c[0].padEnd(14)}`);
+			const rows = [];
+			for (let i = 0; i < 16; i += 3) rows.push('        ' + names.slice(i, i + 3).join('   ').trimEnd());
+			io.out('Usage:    set_colour [clr0 clr1 [clr2 clr3]]\n\n' +
+				'    clr0 - background colour(available in 1bpp and 2bpp)\n' +
+				'    clr1 - foreground colour(available in 1bpp and 2bpp)\n' +
+				'    clr2 - second background colour (available in 2bpp)\n' +
+				'    clr3 - second foreground colour (available in 2bpp)\n\n' +
+				'    Available Colour Choices:\n' +
+				'         0: retain current colour\n' + rows.join('\n') + '\n');
+		};
+		const current = QnxShell.colours || [5, 16];
+		if (args.length === 0) {
+			io.out('Current Colour Settings:\n');
+			current.forEach((c, i) => io.out(`    Colour ${i} is ${QNX_COLOURS[c][0]}.\n`));
+			return;
+		}
+		if (args.some((a) => !/^\d+$/.test(a))) return usage();
+		const values = args.map(Number);
+		if (values.some((v) => v > 16)) {
+			io.out(`${me}: colour choice not between 0 and 16\n\n`);
+			return usage();
+		}
+		if (values.length !== 2) return io.out(`${me} :incorrect number arguments given for 1 bpp screen\n`);
+		QnxShell.colours = values.map((v, i) => v || current[i]);
+		this.render();
 	}
 
 	// ----- house --------------------------------------------------------
