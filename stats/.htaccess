@@ -1,0 +1,11 @@
+# Hidden visitor counter: only hit.php and view.php are reachable.
+Options -Indexes
+<FilesMatch "^(config\.php|.*\.log)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>

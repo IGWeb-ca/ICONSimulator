@@ -107,6 +107,12 @@
             <input type="range" id="keyboard-scale-input" min="40" max="150" value="100" step="1" autocomplete="off">
             <button type="button" id="keyboard-reset-button" class="kb-reset-button">Reset Position &amp; Size</button>
         </div>
+
+        <!-- House keeps its rooms and notebooks in this browser (programs/house.js) -->
+        <div class="keyboard-position-control">
+            <button type="button" id="house-reset-button" class="kb-reset-button"
+                    title="Forget the rooms and notebooks made, moved or deleted in House on this computer">Reset House Files</button>
+        </div>
     </div>
 
     <div class="simulator-container">
@@ -497,6 +503,11 @@
 	<script src="programs/math-maze.js"></script>
 	<script src="programs/fged.js"></script>
 	<script src="programs/qnx-shell.js"></script>
+	<script src="programs/house.js"></script>
     <script src="icon-simulator.js"></script>
+    <script>
+    // Hidden visitor counter (stats/, view page is private); nothing shown on the page.
+    (function () { try { var r = ""; try { r = document.referrer ? new URL(document.referrer).hostname : ""; } catch (e) {} var u = "stats/hit.php?p=sim&r=" + encodeURIComponent(r); if (navigator.sendBeacon) navigator.sendBeacon(u); else fetch(u, { method: "POST", keepalive: true }); } catch (e) {} })();
+    </script>
 </body>
 </html>

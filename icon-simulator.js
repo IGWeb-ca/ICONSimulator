@@ -1623,7 +1623,7 @@ class ICONSimulator {
         if (keyValue === 'NumLock') this.toggleLock(this.bootStyle === 'text' ? 'curLock' : 'numLock');
         // Action keys double as the trackball buttons.
         if (keyValue === 'ActionL' || keyValue === 'ActionR') {
-            this.handleTrackballClick(keyValue === 'ActionL' ? 'left' : 'right');
+            this.handleTrackballClick(keyValue === 'ActionL' ? 'left' : 'right', true);
         }
         if (this.accentComposer) {
             if (syntheticEvent.key === 'Dead') {
@@ -1645,6 +1645,9 @@ class ICONSimulator {
 			return;
 		}
 		this.dispatchKeyRelease(keyValue);
+		if (keyValue === 'ActionL' || keyValue === 'ActionR') {
+			this.handleTrackballClick(keyValue === 'ActionL' ? 'left' : 'right', false);
+		}
 		if (!this.isModifierKey(keyValue)) {
 			this.releaseLatchedModifiers();
 		}
@@ -1860,14 +1863,23 @@ class ICONSimulator {
         // On-screen Action keys (both keyboards, rendered and photo) reach
         // handleTrackballClick() through handleKeyPress(). F13/F14 on a real
         // keyboard stand in for them.
+        // Programs get the key events themselves too (handleInput/handleRelease,
+        // ActionL/ActionR as the data-key); this hook is for programs that only
+        // want the buttons.
+        const button = { F13: 'left', F14: 'right' };
         window.addEventListener('keydown', (e) => {
-            if (e.key === 'F13') { console.log('Action Left (via keyboard)'); this.handleTrackballClick('left'); }
-            if (e.key === 'F14') { console.log('Action Right (via keyboard)'); this.handleTrackballClick('right'); }
+            if (button[e.key] && !e.repeat && !this.isTextField(e.target)) this.handleTrackballClick(button[e.key], true);
+        });
+        window.addEventListener('keyup', (e) => {
+            if (button[e.key] && !this.isTextField(e.target)) this.handleTrackballClick(button[e.key], false);
         });
     }
-    
-    handleTrackballClick(button) {
-        console.log(`Trackball ${button} click`);
+
+    // An ACTION key ('left' or 'right') pressed or let go: passed to the
+    // running program's optional handleTrackballButton(button, pressed).
+    handleTrackballClick(button, pressed = true) {
+        if (!this.isPoweredOn || !this.programManager) return;
+        this.programManager.currentProgram?.handleTrackballButton?.(button, pressed);
     }
     
     setupTrackball() {
@@ -1911,7 +1923,11 @@ class ICONSimulator {
         // Lets the real mouse drive the same cursorX/cursorY used by the
         // trackball, so programs (like Input Test) can be controlled by
         // either input method interchangeably.
-        this.canvas.addEventListener('mousemove', (e) => {
+        // pointermove, not mousemove: the ACTION press below calls
+        // preventDefault() on pointerdown, which stops the browser sending
+        // mouse events (mousemove included) until the button is let go, so
+        // the pointer would not follow the mouse while ACTION is held.
+        this.canvas.addEventListener('pointermove', (e) => {
             const rect = this.canvas.getBoundingClientRect();
             const scaleX = this.canvas.width / rect.width;
             const scaleY = this.canvas.height / rect.height;
@@ -1920,8 +1936,49 @@ class ICONSimulator {
             this.cursorX = Math.max(0, Math.min(640, x));
             this.cursorY = Math.max(0, Math.min(480, y));
         });
+
+        // In programs that ask for it (screenClicksAreAction, e.g. House), a
+        // mouse button on the ICON screen is an ACTION key: the left button the
+        // left ACTION, the right button the right one. Press and release go the
+        // same way as a click on the on-screen ACTION key, which lights up.
+        const screenActions = new Map();   // pointerId -> 'ActionL' / 'ActionR'
+        const wantsClicks = () => this.isPoweredOn &&
+            !!this.programManager?.currentProgram?.screenClicksAreAction;
+        this.canvas.addEventListener('pointerdown', (e) => {
+            if (!wantsClicks() || (e.button !== 0 && e.button !== 2) || screenActions.has(e.pointerId)) return;
+            e.preventDefault();
+            const rect = this.canvas.getBoundingClientRect();
+            this.cursorX = Math.max(0, Math.min(640, (e.clientX - rect.left) * this.canvas.width / rect.width));
+            this.cursorY = Math.max(0, Math.min(480, (e.clientY - rect.top) * this.canvas.height / rect.height));
+            const key = e.button === 2 ? 'ActionR' : 'ActionL';
+            screenActions.set(e.pointerId, key);
+            // Keep the moves coming while the button is held, even off the screen.
+            try { this.canvas.setPointerCapture(e.pointerId); } catch (err) { /* not capturable */ }
+            this.setKeyActive(key, true);
+            this.screenActionPress = true;   // tells the program the press came from the screen
+            try {
+                this.handleKeyPress(key);
+            } finally {
+                this.screenActionPress = false;
+            }
+        });
+        const releaseScreenAction = (e) => {
+            const key = screenActions.get(e.pointerId);
+            if (!key) return;
+            screenActions.delete(e.pointerId);
+            try {
+                if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
+            } catch (err) { /* already released */ }
+            this.setKeyActive(key, false);
+            this.handleKeyRelease(key);
+        };
+        window.addEventListener('pointerup', releaseScreenAction);
+        window.addEventListener('pointercancel', releaseScreenAction);
+        this.canvas.addEventListener('contextmenu', (e) => {
+            if (wantsClicks()) e.preventDefault();
+        });
     }
-    
+
     applyMomentum() {
         const friction = 0.92;
         const animate = () => {

@@ -22,6 +22,7 @@ menu number. There are two kinds:
 | 8 | Math Blaster! | DOS | `programs/math-blaster.js` | Period educational software |
 | 9 | Math Maze | DOS | `programs/math-maze.js` | 1983 DesignWare PC-booter disk image. Not the ICON's Math Maze, a different game, which survives |
 | 10 | fgED | Re-Creation | `programs/fged.js` | Reconstruction of an ICON program from surviving screenshots |
+| 11 | House | Re-Creation | `programs/house.js` | The ICON's rooms-and-doors desktop, rebuilt from the archived disk running in icon-emu (HOUSE.md). Notebooks open read only until the editor is rebuilt |
 
 A QNX command line (`programs/qnx-shell.js`) is also hidden: it has no menu
 number and opens only with `?qnx` in the page address. See `QNX.md`.
@@ -163,6 +164,26 @@ PC's Num Lock state. On ICON 2 real keypad keys pass through unchanged.
 In DOS programs on CEMCORP, `EmulatorProgram.mapKey()` sends keypad digits and
 the decimal point as the main keyboard's, and doesn't pass CUR LOCK on: DOS has
 a Num Lock of its own, which starts off.
+
+### ACTION keys and the mouse
+
+The two ACTION keys are the trackball's buttons. A program gets each press
+through `handleInput()` and each release through `handleRelease()`, with
+`physicalKey` (or `dataKeyForCode(event.code)`) `ActionL` or `ActionR`; on a
+real keyboard F13 and F14 stand in for them. A program that only wants the
+buttons can define `handleTrackballButton(button, pressed)` instead (`button`
+is `'left'` or `'right'`).
+
+A program that declares
+
+```javascript
+get screenClicksAreAction() { return true; }
+```
+
+also gets a mouse button pressed on the ICON screen as an ACTION key (left
+button = left ACTION, right button = right ACTION; the key lights up), with the
+pointer moved there first. House uses this; Input Test and fgED handle the mouse
+themselves.
 
 A key held down repeats, with `event.repeat` set; ignore those if one press
 should act once. Call `event.preventDefault?.()` for keys the program uses, so

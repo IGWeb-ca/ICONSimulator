@@ -19,6 +19,7 @@ js-dos/emulators/            js-dos 8 runtime           (not in the repository)
 vice/x64.js                  VICE.js C64 runtime        (not in the repository)
 qnx/icon-disk.json           ICON disk tree for the hidden QNX shell
                                                         (not in the repository; QNX.md)
+icons/ui_icons.bin           House's icons             (not in the repository; HOUSE.md)
 software/                    period software, one folder per program
                                                         (not in the repository)
 ```
@@ -33,6 +34,11 @@ unchanged apart from their names: `standard` (`icon-standard.bin`, 2592 bytes),
 `standard.dbl` (`icon-standard-dbl.bin`, 5152 bytes) and `dos_french`
 (`icon-dos-french.bin`, 2592 bytes). Without them, the simulator uses its
 built-in 8×16 font.
+
+House (HOUSE.md) also uses two files from the same disk: `/icons/ui_icons`
+as `icons/ui_icons.bin` (2220 bytes) and `/fonts/bold` as `fonts/icon-bold.bin`
+(2592 bytes). Without them it draws labelled boxes and writes in the display
+font. Upload them in binary mode, like the fonts.
 
 The js-dos runtime needs `emulators.js`, `wdosbox.js`, `wdosbox.wasm`,
 `wlibzip.js` and `wlibzip.wasm`. The `wdosbox-x*` and `webrtcnet*` files are

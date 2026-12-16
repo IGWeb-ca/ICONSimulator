@@ -710,5 +710,9 @@
     }
 })();
 </script>
+<script>
+// Hidden visitor counter (stats/, view page is private); nothing shown on the page.
+(function () { try { var r = ""; try { r = document.referrer ? new URL(document.referrer).hostname : ""; } catch (e) {} var u = "stats/hit.php?p=home&r=" + encodeURIComponent(r); if (navigator.sendBeacon) navigator.sendBeacon(u); else fetch(u, { method: "POST", keepalive: true }); } catch (e) {} })();
+</script>
 </body>
 </html>

@@ -12,6 +12,10 @@
 # line (period material; see QNX.md)
 /qnx/
 
+# House's own icons (/icons/ui_icons from an ICON hard disk; period material,
+# see HOUSE.md). House draws plain boxes without them.
+/icons/
+
 # Font files: the ICON's own fonts (the simulator falls back to a built-in font)
 # and the optional IBM VGA ROM font dump
 /fonts/*.bin
@@ -25,3 +29,7 @@
 *.bak*
 .DS_Store
 Thumbs.db
+
+# Hidden visitor counter: its view key and salt, and the visit logs
+/stats/config.php
+/stats/data/*.log
