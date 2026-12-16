@@ -20,7 +20,7 @@ The archived ICON fileserver disk (archive.org "UNiSYS ICON ICON2 Hard Disks",
 run there as `root`, and 45 screenshots were taken (December 2026). Strings in
 `/sys/ui` give the message texts. A behaviour spec with every statement tagged
 Confirmed / Inferred / Unknown, the screenshots and the measurements are kept
-locally with Rob (the "House groundwork" folder: `SPEC.md`, `screens/`); they
+locally (the "House groundwork" folder: `SPEC.md`, `screens/`); they
 contain period material and are not in this repository. Screenshot numbers
 below (S01...) refer to that set.
 
@@ -122,7 +122,10 @@ Icons
 - A selection belongs to its room: changing rooms clears it.
 - When storage in the browser is full: `That item cannot be stored`.
 
-## Invented (no evidence: best guesses, for Rob to confirm or change)
+## Invented (no evidence: best guesses)
+
+These were reviewed and accepted as reasonable (December 2026). They stay marked
+as invented because nothing from the original machine confirms them.
 
 1. **Selecting several items** (open question 1): rolling sideways on another
    name adds it to the selection; on a selected name it clears it. A roll of 3

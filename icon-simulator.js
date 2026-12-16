@@ -9,7 +9,7 @@ const CEMCORP_CURSOR_KEYS = {
 };
 
 class ICONSimulator {
-    // Keyboard Scale (percent) on entering full screen (Rob, Dec 2026).
+    // Keyboard Scale (percent) on entering full screen.
     static IMMERSIVE_KEYBOARD_SCALE = 40;
 
     constructor() {
@@ -40,7 +40,7 @@ class ICONSimulator {
         this.numLock = false;
         // CEMCORP CUR LOCK. When lit, the dual-legend keypad keys
         // (1/2/3/5/0/. carrying arrows, INS and DEL) send their cursor
-        // functions; when unlit they send digits. Off at power-on (Rob).
+        // functions; when unlit they send digits. Off at power-on.
         this.curLock = false;
         // Real keypad keys held down on CEMCORP, and what each was sent as,
         // so its release matches even if CUR LOCK changed meanwhile.
@@ -807,7 +807,7 @@ class ICONSimulator {
         // control panel, power switch and keyboard stay available.
         const page = document.documentElement;
         this.immersive = true;
-        // The keyboard starts small (Rob); its size on the page comes back
+        // The keyboard starts small; its size on the page comes back
         // on leaving.
         this.pageKeyboardScale = Math.round((this.keyboardScale || 1) * 100);
         this.setKeyboardScalePercent(ICONSimulator.IMMERSIVE_KEYBOARD_SCALE);

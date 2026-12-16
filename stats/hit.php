@@ -5,7 +5,7 @@
 header('Cache-Control: no-store');
 header('X-Robots-Tag: noindex');
 http_response_code(204);
-if (!empty($_COOKIE['icon_stats_ignore'])) exit;          // Rob's own browsers
+if (!empty($_COOKIE['icon_stats_ignore'])) exit;          // the owner's own browsers
 require __DIR__ . '/config.php';
 date_default_timezone_set('America/Toronto');
 
