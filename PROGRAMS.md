@@ -22,7 +22,7 @@ menu number. There are two kinds:
 | 8 | Math Blaster! | DOS | `programs/math-blaster.js` | Period educational software |
 | 9 | Math Maze | DOS | `programs/math-maze.js` | 1983 DesignWare PC-booter disk image. Not the ICON's Math Maze, a different game, which survives |
 | 10 | fgED | Re-Creation | `programs/fged.js` | Reconstruction of an ICON program from surviving screenshots |
-| 11 | House | Re-Creation | `programs/house.js` | The ICON's rooms-and-doors desktop, rebuilt from the archived disk running in icon-emu (HOUSE.md). Notebooks open read only until the editor is rebuilt |
+| 11 | House | Re-Creation | `programs/house.js` | The ICON's rooms-and-doors desktop, rebuilt from the archived disk running in icon-emu (HOUSE.md). Notebooks open in the ICON's editor, rebuilt the same way (`programs/house-editor.js`) |
 
 A QNX command line (`programs/qnx-shell.js`) is also hidden: it has no menu
 number and opens only with `?qnx` in the page address. See `QNX.md`.

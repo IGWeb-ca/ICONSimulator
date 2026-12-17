@@ -17,8 +17,7 @@
 // QNX.md), shared while the page is open. House's own changes are also kept
 // in the visitor's browser (localStorage) by HouseFileStore, below.
 //
-// The notebook editor is not re-created yet: "edit NAME" shows the notebook
-// read only, and says so.
+// Notebooks open in the notebook editor, programs/house-editor.js.
 
 const HOUSE_BG = '#0000BB';   // the ROM default palette, as in qnx-shell.js
 const HOUSE_FG = '#FFFFFF';
@@ -76,6 +75,7 @@ const HOUSE_MSG = {
 	notRenamed: 'The name of that item was not changed',
 	notStored: 'That item cannot be stored',
 	notEntered: 'That room could not be entered',
+	notShown: 'That item cannot be displayed',
 	useBriefcaseIcon: 'Please use the briefcase icon to get into the briefcase',
 	alreadyThere: 'You are already in that room',
 	needBriefcase: 'You must have a briefcase in your home room',
@@ -243,7 +243,7 @@ class HouseProgram extends Program {
 		this.options = options;
 		this.user = options.user === 'icon' ? 'icon' : 'root';
 		this.alive = true;
-		this.mode = 'loading';   // room, popup, namebox, search, error, notebook, qnx
+		this.mode = 'loading';   // room, popup, namebox, search, error, editor, qnx
 		this.selection = new Set();
 		this.holding = null;     // { nodes, cut } : what scissors or camera took
 		this.scroll = 0;
@@ -270,7 +270,7 @@ class HouseProgram extends Program {
 		this.fillScene();
 		this.blit();
 		const [icons, fs] = await Promise.all([
-			HouseProgram.loadIcons(), HouseFileStore.fileSystem(), HouseProgram.loadBoldFont()
+			HouseProgram.loadIcons(), HouseFileStore.fileSystem(), HouseProgram.loadBoldFont(), HouseEditor.load()
 		]);
 		if (!this.alive) return;
 		this.icons = icons;
@@ -291,6 +291,7 @@ class HouseProgram extends Program {
 
 	stop() {
 		this.alive = false;
+		if (this.editor) this.editor.close();
 		if (this.frame) cancelAnimationFrame(this.frame);
 		this.frame = null;
 	}
@@ -336,6 +337,11 @@ class HouseProgram extends Program {
 
 	tick() {
 		if (this.mode === 'suspended') return;
+		if (this.mode === 'editor') {
+			this.editor.track();
+			this.draw();
+			return;
+		}
 		const sim = this.simulator;
 		let x = Math.max(0, Math.min(639, Math.round(sim.cursorX)));
 		let y = Math.max(0, Math.min(239, Math.floor(sim.cursorY / 2)));
@@ -356,6 +362,10 @@ class HouseProgram extends Program {
 			this.pointerMoved();
 			this.pointerDirty = true;
 		}
+		this.draw();
+	}
+
+	draw() {
 		if (this.dirty) {
 			this.render();
 			this.dirty = false;
@@ -408,10 +418,12 @@ class HouseProgram extends Program {
 
 	// Text in the ICON's 8 x 10 cell, its cell's top at ICON line y. House
 	// writes in the disk's 'bold' font (it matches the screenshots pixel for
-	// pixel); without that file, in the simulator's font.
-	text(string, x, y, color = HOUSE_FG) {
-		string = string.replace(/[\x00-\x1F]/g, ' ');
-		const bold = this.font.activeFont === 'icon' && HouseProgram.boldFont;
+	// pixel); without that file, in the simulator's font. For the notebook
+	// editor: `raw` shows control characters as the font's own pictures, `font`
+	// is another ICON font.
+	text(string, x, y, color = HOUSE_FG, { raw = false, font = null } = {}) {
+		const bold = this.font.activeFont === 'icon' && (font || HouseProgram.boldFont);
+		if (!raw || !bold) string = string.replace(/[\x00-\x1F]/g, ' ');
 		if (!bold) {
 			this.sceneFont.activeFont = this.font.activeFont;
 			this.sceneFont.drawText80(string, x, y * 2, color);
@@ -434,18 +446,23 @@ class HouseProgram extends Program {
 	static async loadBoldFont() {
 		if (HouseProgram.boldFont !== undefined) return;
 		try {
-			const response = await fetch(HOUSE_BOLD_FONT_FILE);
-			if (!response.ok) throw new Error(response.status);
-			const codes = [];
-			for (let code = 0x20; code < 0x7F; code++) codes.push([String.fromCharCode(code), code]);
-			[...ICON_STANDARD_A1].forEach((char, i) => {
-				if (char !== '?' && char.charCodeAt(0) >= 0x80) codes.push([char, 0xA1 + i]);
-			});
-			HouseProgram.boldFont = BitmapFont.parseIconFont(await response.arrayBuffer(), 1, codes);
+			HouseProgram.boldFont = await HouseProgram.readFont(HOUSE_BOLD_FONT_FILE);
 		} catch (error) {
 			console.log('House: no bold font (' + HOUSE_BOLD_FONT_FILE + '), using the display font');
 			HouseProgram.boldFont = null;
 		}
+	}
+
+	// One of the disk's font files, with the pictures it has for control codes.
+	static async readFont(file) {
+		const response = await fetch(file);
+		if (!response.ok) throw new Error(response.status);
+		const codes = [];
+		for (let code = 1; code < 0x7F; code++) codes.push([String.fromCharCode(code), code]);
+		[...ICON_STANDARD_A1].forEach((char, i) => {
+			if (char !== '?' && char.charCodeAt(0) >= 0x80) codes.push([char, 0xA1 + i]);
+		});
+		return BitmapFont.parseIconFont(await response.arrayBuffer(), 1, codes);
 	}
 
 	inverseText(string, x, y, width = string.length * 8) {
@@ -494,8 +511,8 @@ class HouseProgram extends Program {
 	render() {
 		this.fillScene();
 		if (this.mode === 'loading') return;
-		if (this.mode === 'notebook') {
-			this.renderNotebook();
+		if (this.mode === 'editor') {
+			this.editor.render();
 		} else if (this.mode === 'qnx') {
 			this.renderQnxPlaceholder();
 		} else {
@@ -512,7 +529,11 @@ class HouseProgram extends Program {
 	// (it shows dark on a highlighted name in screenshot 29).
 	blit() {
 		this.ctx.drawImage(this.scene, 0, 0);
-		if (this.mode === 'loading' || this.mode === 'notebook' || this.mode === 'qnx' || !this.sceneData) return;
+		if (this.mode === 'loading' || this.mode === 'qnx' || !this.sceneData) return;
+		if (this.mode === 'editor') {
+			if (!this.editor.pointerHidden) this.editor.drawPointer(this.ctx);
+			return;
+		}
 		const { x, y } = this.pointer;
 		const width = this.scene.width;
 		HOUSE_POINTER.forEach((row, dy) => {
@@ -650,6 +671,11 @@ class HouseProgram extends Program {
 	}
 
 	handleInput(event) {
+		if (this.mode === 'editor' && !this.isAction(event)) {
+			this.tick();   // act where the pointer is now, not at the last frame
+			this.editor.key(event);
+			return;
+		}
 		if (this.exitRequested(event)) {
 			event.preventDefault?.();
 			this.leave();
@@ -672,7 +698,10 @@ class HouseProgram extends Program {
 	}
 
 	handleRelease(event) {
-		if (!this.isAction(event)) return;
+		if (!this.isAction(event)) {
+			if (this.mode === 'editor') this.editor.keyUp(event);
+			return;
+		}
 		const id = event.physicalKey || this.simulator.dataKeyForCode(event.code) || event.key;
 		if (!this.held.delete(id) || this.held.size) return;
 		this.actionRelease();
@@ -689,13 +718,11 @@ class HouseProgram extends Program {
 			this.swallowRelease = true;
 			this.dirty = true;
 			return;
-		case 'notebook':
+		case 'editor':
+			this.editor.press();
+			return;
 		case 'qnx':
 			this.swallowRelease = true;
-			if (this.mode === 'notebook') {
-				this.mode = 'room';
-				this.dirty = true;
-			}
 			return;
 		case 'namebox':
 		case 'search':
@@ -728,6 +755,10 @@ class HouseProgram extends Program {
 
 	actionRelease() {
 		this.tick();
+		if (this.mode === 'editor') {
+			this.editor.release();
+			return;
+		}
 		const { x, y } = this.pointer;
 		this.drag = null;
 		if (this.swallowRelease) {
@@ -814,7 +845,7 @@ class HouseProgram extends Program {
 			}
 			this.enterRoom(node, this.errorNear(cell));
 		} else {
-			this.openNotebook(node);
+			this.openNotebook(node, this.errorNear(cell));
 		}
 	}
 
@@ -1008,7 +1039,7 @@ class HouseProgram extends Program {
 					manager.currentProgram = this;
 					// The shell may have changed this room or removed it.
 					if (!this.isAttached(this.cwd)) this.cwd = this.home;
-					this.mode = 'room';
+					this.mode = this.editor ? 'editor' : 'room';
 					this.changed();
 					this.pointerDirty = true;
 				}
@@ -1027,35 +1058,22 @@ class HouseProgram extends Program {
 		this.text('$', 0, 30);
 	}
 
-	// ----- Notebooks (the editor is not re-created yet) ------------------------
+	// ----- Notebooks (programs/house-editor.js) --------------------------------
 
-	openNotebook(node) {
-		const raw = node.data === null ? '' : node.data;
-		// ICON text ends lines with RS (0x1E); 0x19 starts an accented letter.
-		const binary = node.partial || /[\x00-\x08\x0B\x0C\x0E-\x18\x1A\x1C\x1D\x1F]/.test(raw);
-		let text;
-		if (typeof QnxShell !== 'undefined' && QnxShell.prototype.decodeText) {
-			text = QnxShell.prototype.decodeText.call(null, raw);
-		} else {
-			text = raw.replace(/\r/g, '').replace(/\x1E/g, '\n');
+	openNotebook(node, where) {
+		if (!HouseEditor.canEdit(node)) {
+			this.error(HOUSE_MSG.notShown, where);
+			return;
 		}
-		this.notebook = {
-			node,
-			lines: binary ? ['(This notebook is not text.)'] : text.split('\n'),
-			top: 0
-		};
-		this.mode = 'notebook';
+		this.mode = 'editor';
 		this.dirty = true;
-	}
-
-	renderNotebook() {
-		const nb = this.notebook;
-		this.inverseText(' ' + nb.node.name + '  (read only)', 0, 0, 640);
-		const shown = 21;
-		nb.lines.slice(nb.top, nb.top + shown).forEach((line, i) => {
-			this.text(line.replace(/[\x99\x9A]/g, '').slice(0, 80), 0, 11 + i * HOUSE_ROW);
+		this.editor = new HouseEditor(this, node, () => {
+			this.editor = null;
+			if (!this.isAttached(this.cwd)) this.cwd = this.home;
+			this.hoverKey = null;
+			this.mode = 'room';
+			this.changed();
 		});
-		this.inverseText(' Re-creation: the notebook editor is not built yet.  Tap ACTION for House.', 0, 229, 640);
 	}
 
 	// ----- Typing --------------------------------------------------------------
@@ -1064,16 +1082,6 @@ class HouseProgram extends Program {
 		this.tick();   // act where the pointer is now, not at the last frame
 		const key = event.key;
 		const printable = key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey;
-		if (this.mode === 'notebook') {
-			const nb = this.notebook;
-			const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 20, PageUp: -20 }[key];
-			if (step) {
-				event.preventDefault?.();
-				nb.top = Math.max(0, Math.min(Math.max(0, nb.lines.length - 21), nb.top + step));
-				this.dirty = true;
-			}
-			return;
-		}
 		if (this.mode === 'qnx') {
 			if (event.ctrlKey && (key === 'd' || key === 'D')) {
 				event.preventDefault?.();

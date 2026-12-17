@@ -8,9 +8,8 @@ re-created here is the one in ICON system software 4.10.05 (October 1991).
 It is menu entry 11, marked Re-Creation (`programs/house.js`). The QNX command
 line's `house` command starts it too (`window.HouseProgram`, see below).
 
-**This round covers the rooms-and-doors view only.** The notebook editor is not
-re-created yet: choosing `edit NAME` shows the notebook's text read only, on a
-screen that says so. Nothing of the editor's own behaviour is imitated there.
+Notebooks open in a re-creation of the ICON's editor (`programs/house-editor.js`),
+which has its own section below. The other sections are about the rooms.
 
 ## Where the behaviour comes from
 
@@ -149,8 +148,7 @@ as invented because nothing from the original machine confirms them.
    arrows can choose a pop-up line or roll over a name.
 7. HELP does nothing in House (House has no help files of its own).
 8. Ctrl+C leaves House, as in every program on the simulator.
-9. The read-only notebook screen (header line, text, notice at the bottom) is
-   the simulator's own, not the editor's.
+9. (Was the read-only notebook screen, now replaced by the editor.)
 10. Timing: everything is instant (the real machine's delays are not known).
 11. ICON 2 shows House in the same colours as the CEMCORP machine.
 12. A pop-up opened by clicking a drawn ACTION key stays open when the key is
@@ -163,14 +161,102 @@ Not done: the warnings `The contents of the current room have been changed`
 and `Message received` (when they appear is not known), and the `house
 [gear_ratio]` pointer speed setting.
 
+## The notebook editor
+
+`edit NAME` opens the notebook in a re-creation of the ICON's editor,
+`/util/edit` (`programs/house-editor.js`). The real one was run in icon-emu from
+the same disk (December 2026), its keys, icons, menus, messages and help windows
+were tried one by one, and more than 300 screenshots were taken. The same steps were
+then replayed in the simulator and the two screens compared pixel by pixel
+(scripts and screenshots are in the House groundwork folder, not here).
+
+### Confirmed (seen in icon-emu)
+
+Screen and pointer
+- Header: notebook icon (save), the name, pencil, door, clipboard, fast and slow
+  scroll. Bottom row: scissors, paste, camera, glasses, replace, search and
+  replace, pencil jar, and `line`, `col`, `size`. Icons light up under the
+  pointer. 19 lines of text, 80 columns.
+- There is no text cursor: **the pointer is the cursor**. Typing goes in before
+  the character under it and the pointer moves along. Typing past the end of a
+  line or of the notebook fills in spaces and blank lines.
+- Backspace deletes before the pointer, and does not join lines. Rubout deletes
+  under it, and at the end of a line joins the next one. Enter splits the line.
+  Tab goes to the next tab. Esc is a character (a small box). The arrow keys
+  move the pointer. A line holds 256 characters.
+- The letters are the disk's `bold` font but for `@`, `I`, `l` and three control codes,
+  which were measured from the screen.
+
+Marking, cutting and finding
+- A tap of ACTION marks a place; hold and roll highlights text. Highlighting past
+  the bottom scrolls. The highlight stays while typing.
+- Scissors and camera put the text at the bottom of the clipboard, with a square
+  dot after it, highlighted. Paste puts the clipboard's highlighted text before
+  the marked place; typing a number over the paste icon first pastes it that
+  many times.
+- Typing over the glasses, replace or search and replace icon opens a box for the
+  text. Glasses find the next match, go round at the end, and mind capitals.
+  Search and replace works on the highlighted text only. Replaced text goes to
+  the clipboard.
+- The clipboard is a notebook of its own: it can be typed in, named, saved, and
+  its garbage can deletes highlighted text.
+
+Menus, boxes and saving
+- Pencil: full editor, browse (no bottom row, 21 lines), read notebook, new font,
+  edit new notebook, qnx, exit editor. Pencil jar: centre, underline, remove
+  underline, justify, left justify, right justify, justify off, margins and tabs.
+- Typing over the name renames the notebook; over the line counter goes to a line.
+  A box is closed with ACTION (for a name also with Enter or Esc).
+- Notebook icon: saves. Door: saves and leaves. Leaving or opening another
+  notebook with unsaved changes is refused the first time, with `you have not
+  saved your notebook`, and allowed the second.
+- Messages take the place of the bottom row; a tap removes one and does nothing
+  else. HELP shows the editor's own help about the icon, area, menu line or
+  message.
+- Justified text is marked with a dotted line and laid out again as it is typed
+  in, from the line changed on. One area at a time. The spaces that are left over go to the last gaps on
+  one line and the first gaps on the next.
+- Underlining is kept in the file as bytes 0x99 and 0x9A round the text.
+
+### Inferred
+
+- Which lines of justified text get their spare spaces first or last, when there
+  is more than one paragraph.
+- The blank keys beside the trackball scroll while held: confirmed for the ICON's
+  keys; that they are F11 and F12 of the drawn keyboards is from their places.
+- Messages not seen on the screen are used where their help text says they appear.
+
+### Invented or different
+
+1. After typing has moved the pointer, small mouse movements (under 12 pixels) are
+   ignored, so that a nudged mouse does not move the typing place. The ICON had
+   a trackball, which stays where typing left it.
+2. Menus with the mouse: the first line stays highlighted until the mouse has
+   moved a little, then the line under the pointer is. A menu opened with a
+   drawn ACTION key stays open, as in House (12 below).
+3. In a box the pointer stops at the end of what is typed. On the ICON it can be
+   rolled on, which puts spaces in. In a help window it stays on the icons; on the
+   ICON it can be rolled just past them.
+4. Typing in full-justified text: the real editor was seen to make the line being
+   typed in one column too wide, and to leave the wide gaps in a line that Enter
+   had just ended. Neither is copied.
+5. F1 on a real keyboard is HELP. Ctrl+C is `exit editor`, with its warning.
+6. Files that are not text, and those of which the disk tree holds only the first
+   part, are not opened (`That item cannot be displayed`), so that saving cannot
+   damage them.
+7. New font finds the disk's `standard`, `bold`, `italic`, `venice` and `dos_french`
+   fonts in `/fonts`, if the server has them.
+8. Replace and search and replace do nothing until a text has been typed for them.
+9. Notebooks are saved in the visitor's browser (see below).
+
 ## Files kept in the browser
 
 House works on the QNX command line's file tree (`QnxShell.loadFileSystem()`:
 the archived disk's tree from `qnx/icon-disk.json`, or a small built-in tree
 without it), shared while the page is open. What House changes is also kept in
 the visitor's browser (`localStorage`, key `icon-house-files-v1`): the paths it
-removed and every room or notebook it made, copied, moved or renamed, with its
-text. They are put back on the tree once per page. Nothing goes to the server.
+removed and every room or notebook it made, copied, moved, renamed or edited, with
+its text. They are put back on the tree once per page. Nothing goes to the server.
 The control panel's **Reset House Files** button forgets them. Changes made in
 the QNX command line itself are not kept (QNX.md).
 
@@ -183,7 +269,9 @@ the command line could use it later.
 |------|---------------|------------|
 | `icons/ui_icons.bin` | `/icons/ui_icons` (2220 bytes) | labelled boxes instead of icons |
 | `fonts/icon-bold.bin` | `/fonts/bold` (2592 bytes) | the display font |
-| `qnx/icon-disk.json` | the disk's file tree (QNX.md) | a small built-in tree |
+| `icons/editor_icons.bin` | pictures in `/sys/ed_wmgr`, six measured from the screen (1900 bytes) | labelled boxes |
+| `fonts/icon-italic.bin`, `fonts/icon-venice.bin` | `/fonts/italic`, `/fonts/venice` (2592 bytes each) | `incorrect font file` in New font |
+| `qnx/icon-disk.json` | the disk's file tree (QNX.md), with the editor's help | a small built-in tree, no help |
 
 ## Starting House from other code
 
