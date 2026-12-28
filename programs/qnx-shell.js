@@ -276,7 +276,7 @@ class QnxShell extends Program {
 		this.grid = [];
 		this.row = 0;
 		this.col = 0;
-		this.mode = 'busy';          // busy, prompt, stdin, help, logoff
+		this.mode = 'busy';          // busy, prompt, stdin, help, logoff, waitkey
 		this.line = '';
 		this.path = QNX_DEFAULT_PATH;
 		this.depth = 0;               // nested shells (sh)
@@ -399,7 +399,7 @@ class QnxShell extends Program {
 			}
 		}
 		// The cursor: a solid block, as on the real console.
-		if (this.mode === 'prompt' || this.mode === 'stdin' || this.mode === 'helpTopic') {
+		if (this.mode === 'prompt' || this.mode === 'stdin' || this.mode === 'helpTopic' || this.mode === 'waitkey') {
 			const col = Math.min(this.col, QNX_COLS - 1);
 			ctx.fillStyle = this.foreground;
 			ctx.fillRect(col * 8, this.row * h, 8, h);
@@ -431,6 +431,7 @@ class QnxShell extends Program {
 			event.preventDefault();
 		}
 		if (this.mode === 'help') return this.helpKey(key);
+		if (this.mode === 'waitkey') return this.waitKey(key, ctrl);
 		if (this.mode === 'logoff') {
 			if (ctrl && /^z$/i.test(key)) this.finishLogoff();
 			return;
@@ -474,7 +475,8 @@ class QnxShell extends Program {
 				if (this.mode === 'busy') this.showPrompt();
 			} else if (this.mode === 'stdin') {
 				this.stdinLines.push(line);
-				this.render();
+				if (this.stdinOneLine) this.endStdin();
+				else this.render();
 			} else {
 				this.helpTopicEntered(line);
 			}
@@ -551,13 +553,16 @@ class QnxShell extends Program {
 		let append = false;
 		let inFile = null;
 		const rest = [];
-		for (const word of words) {
+		// type and stype are sh's own and take > and < as text: "type b >t"
+		// prints "b >t" (seen on 4.10.05).
+		const literal = ['type', 'stype'].includes(words[0]);
+		for (const word of literal ? [] : words) {
 			if (word.startsWith('>>')) { outFile = word.slice(2); append = true; }
 			else if (word.startsWith('>')) { outFile = word.slice(1); append = false; }
 			else if (word.startsWith('<')) inFile = word.slice(1);
 			else rest.push(word);
 		}
-		words = rest;
+		if (!literal) words = rest;
 		if (words.length === 0) return '';
 		const name = words[0];
 		const args = words.slice(1);
@@ -762,31 +767,43 @@ class QnxShell extends Program {
 			chattr: { run: QnxShell.prototype.cmdChattr },
 			copy: { run: QnxShell.prototype.cmdCopy, readsStdin: (args) => args.length === 0 },
 			date: { run: QnxShell.prototype.cmdDate },
+			def_server: { run: QnxShell.prototype.cmdDefServer },
 			diff: { run: QnxShell.prototype.cmdDiff },
 			drel: { run: QnxShell.prototype.cmdDrel },
 			dump: { run: QnxShell.prototype.cmdDump },
 			echo: { run(args, io) { io.out(args.join(' ') + '\n'); } },
+			eo: { run: QnxShell.prototype.cmdEo, readsStdin: (args) => QnxShell.eoNames(args).length === 1 },
 			files: { run: QnxShell.prototype.cmdFiles },
 			frel: { run: QnxShell.prototype.cmdFrel },
 			logoff: { run: QnxShell.prototype.cmdLogoff },
 			locate: { run: QnxShell.prototype.cmdLocate },
 			ls: { run: QnxShell.prototype.cmdLs },
 			mkdir: { run: QnxShell.prototype.cmdMkdir },
+			net: { run: QnxShell.prototype.cmdNet },
+			msort: { run: QnxShell.prototype.cmdMsort },
+			nacc: { run: QnxShell.prototype.cmdNacc },
 			p: { run: QnxShell.prototype.cmdP, readsStdin: (args) => !args.some((a) => !a.startsWith('+')) },
 			pwd: { run(args, io) { io.out('[1]1:' + this.cwd.path + '\n'); } },
 			query: { run: QnxShell.prototype.cmdQuery },
 			search: { run: QnxShell.prototype.cmdSearch },
 			sh: { run() { this.depth++; } },
 			size: { run: QnxShell.prototype.cmdSize },
+			slice: { run: QnxShell.prototype.cmdSlice },
+			split: { run: QnxShell.prototype.cmdSplit, readsStdin: (args) => args.some((a) => !a.startsWith('s=')) },
 			sort: { run: QnxShell.prototype.cmdSort, readsStdin: (args) => !args.some((a) => !/^[+\-]|=/.test(a)) },
 			task: { run: QnxShell.prototype.cmdTask },
 			wc: { run: QnxShell.prototype.cmdWc, readsStdin: (args) => !args.some((a) => !a.startsWith('-')) },
 			who: { run: QnxShell.prototype.cmdWho },
+			xlat: { run: QnxShell.prototype.cmdXlat, readsStdin: (args) => args.some((a) => !a.startsWith('+')) },
 			zap: { run: QnxShell.prototype.cmdZap },
 			// In /util
+			clearscreen: { run() { this.clearGrid(); } },
 			help: { run: QnxShell.prototype.cmdHelp },
 			house: { run: QnxShell.prototype.cmdHouse },
-			set_colour: { run: QnxShell.prototype.cmdSetColour }
+			say: { run: QnxShell.prototype.cmdSay },
+			set_colour: { run: QnxShell.prototype.cmdSetColour },
+			silence: { run(args, io) { if (args.length) io.out('use: silence\n'); } },
+			wait_for_char: { run: QnxShell.prototype.cmdWaitForChar }
 		};
 		return QnxShell.commands;
 	}
@@ -1492,6 +1509,380 @@ class QnxShell extends Program {
 		if (values.length !== 2) return io.out(`${me} :incorrect number arguments given for 1 bpp screen\n`);
 		QnxShell.colours = values.map((v, i) => v || current[i]);
 		this.render();
+	}
+
+	// ----- split, xlat, msort, eo, slice, net and others -----------------
+	//
+	// Recorded on 4.10.05 in icon-emu (December 2026), with the messages
+	// not seen there taken from the binaries on the archived disk.
+	// QNX.md lists what is inferred.
+
+	// Input as ICON text: piped output and keyboard lines become records
+	// ending in RS.
+	rawInput(stdin) {
+		return (stdin || '').replace(/\n/g, '\x1e');
+	}
+
+	records(data) {
+		const lines = data.split('\x1e');
+		if (lines[lines.length - 1] === '') lines.pop();
+		return lines;
+	}
+
+	// Write a whole file, as copy does: only root may change files.
+	writeFile(path, data, io) {
+		const date = QnxFileSystem.now(this.clockOffset);
+		const target = this.fs.lookup(path, this.cwd);
+		if (!this.isRoot || (target && target.isDir)) {
+			io.err(path + ' : permission denied\n');   // "a : permission denied" (seen on 4.10.05)
+			return false;
+		}
+		if (target) {
+			this.fs.setData(target, data, date);
+			return true;
+		}
+		const place = this.fs.parentFor(path, this.cwd);
+		if (!place) {
+			io.err(path + ' : permission denied\n');
+			return false;
+		}
+		this.fs.setData(this.fs.newFile(place.dir, place.name, date), data, date);
+		return true;
+	}
+
+	// split: lines of the input into several files; s= sizes repeat, the
+	// rest goes in the last file unless the sizes end with ".", when
+	// "excess input discarded" is printed.
+	cmdSplit(args, io) {
+		const use = () => io.out('[1.2]\n' +
+			'use: split [output_file]* [s=size[,size]*[.]] [<input_file]\n' +
+			'where: size is repeated as necessary and excess input is placed\n' +
+			'       in last file unless a trailing \'.\' is present.\n');
+		const names = [];
+		let sizes = [200];
+		let discard = false;
+		for (const a of args) {
+			if (a.startsWith('s=')) {
+				let spec = a.slice(2);
+				discard = spec.endsWith('.');
+				if (discard) spec = spec.slice(0, -1);
+				sizes = spec.split(',').map(Number);
+				if (sizes.some((n) => !Number.isInteger(n) || n < 1)) return use();
+			} else if (/^[+\-]/.test(a)) {
+				return use();
+			} else {
+				names.push(a);
+			}
+		}
+		if (names.length === 0) return use();
+		const lines = this.records(this.rawInput(io.stdin));
+		let at = 0;
+		for (let i = 0; i < names.length; i++) {
+			const last = i === names.length - 1;
+			const size = sizes[Math.min(i, sizes.length - 1)];
+			const take = last && !discard ? lines.length - at : size;
+			const part = lines.slice(at, at + take);
+			at += part.length;
+			if (!this.writeFile(names[i], part.map((l) => l + '\x1e').join(''), io)) return;
+		}
+		if (discard && at < lines.length) io.out('excess input discarded\n');
+	}
+
+	// xlat: translate characters or sequences by a table file. Each line of
+	// the table is input_seq output_seq [alt_output_seq]; a sequence is
+	// characters separated by commas, each a character, two hex digits or ^
+	// and a letter. Lines with fewer than two sequences are taken as
+	// comments (a one-word line was ignored on 4.10.05).
+	cmdXlat(args, io) {
+		const names = args.filter((a) => !a.startsWith('+'));
+		if (names.length !== 1 || args.some((a) => a.startsWith('+') && !/^\+r/.test(a))) {
+			return io.out('[1.2]\nuse: xlat xfile [+raw] [ <input_file ]  [ >output_file ]\n');
+		}
+		const node = this.fs.lookup(names[0], this.cwd);
+		if (!node || node.isDir) return io.out(names[0] + ' : unable to match file\n');
+		const table = this.xlatTable(this.textOf(node));
+		if (!table) return io.out('XLAT: Bad translation table file\n');
+		const data = this.rawInput(io.stdin);
+		const toggles = new Map();
+		let out = '';
+		for (let i = 0; i < data.length;) {
+			const entry = table.find((e) => data.startsWith(e.from, i));
+			if (!entry) {
+				out += data[i++];
+				continue;
+			}
+			i += entry.from.length;
+			if (entry.alt === null) {
+				out += entry.to;
+			} else {
+				const flip = !toggles.get(entry);
+				toggles.set(entry, flip);
+				out += flip ? entry.to : entry.alt;
+			}
+		}
+		io.out(this.decodeText(out));
+	}
+
+	xlatTable(text) {
+		const seq = (word) => {
+			let out = '';
+			for (const part of word.split(',')) {
+				if (/^[0-9a-fA-F]{2}$/.test(part)) out += String.fromCharCode(parseInt(part, 16));
+				else if (/^\^.$/.test(part)) out += /[a-z]/i.test(part[1]) ? String.fromCharCode(part[1].toUpperCase().charCodeAt(0) & 0x1F) : part[1];
+				else if (part.length === 1) out += part;
+				else return null;
+			}
+			return out;
+		};
+		const table = [];
+		for (const line of this.records(text.replace(/\n/g, '\x1e'))) {
+			const words = line.trim().split(/\s+/).filter(Boolean);
+			if (words.length < 2) continue;
+			const [from, to, alt] = words.slice(0, 3).map(seq);
+			if (from === null || to === null || alt === null || from === '') return null;
+			table.push({ from, to, alt: words.length > 2 ? alt : null });
+		}
+		// The longest input sequence wins where two could match.
+		return table.sort((a, b) => b.from.length - a.from.length);
+	}
+
+	// msort: sort fixed-length records by fields (offset from 0, width from
+	// 1; a leading - sorts that field descending). The output goes to the
+	// screen unless r= or +replace names a file. Unless -verbose,
+	// "BLOCK SORT PHASE." comes first, a dot for each chunk of up to l=
+	// records (one chunk was all that was seen). +v is an unknown option,
+	// whatever the help page says. With no file and no input it reads one
+	// line from the keyboard and fails (seen on 4.10.05).
+	cmdMsort(args, io) {
+		const use = () => io.out('[1.21]\n' +
+			'use : msort [file] [f=field_spec[,field_spec]*] [l=nn]\n' +
+			'           [+descend] [+replace | r=outfile] [-verbose] [p=path_for tmp_files]\n' +
+			'where field_spec is: [-]offset[.width]\n');
+		let fileName = null;
+		let fields = null;
+		let descend = false;
+		let replace = false;
+		let outName = null;
+		let quiet = false;
+		let chunk = 1000;
+		for (const a of args) {
+			if (/^\+d/.test(a)) descend = true;
+			else if (/^\+r/.test(a)) replace = true;
+			else if (/^-v/.test(a)) quiet = true;
+			else if (a.startsWith('r=')) outName = a.slice(2);
+			else if (a.startsWith('p=')) continue;
+			else if (a.startsWith('l=')) chunk = Math.max(1, Number(a.slice(2)) || 1000);
+			else if (a.startsWith('f=')) {
+				fields = a.slice(2).split(',').map((spec) => {
+					const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(spec);
+					return m && { down: m[1] === '-', offset: Number(m[2]), width: m[3] === undefined ? Infinity : Number(m[3]) };
+				});
+				if (fields.some((f) => !f)) return use();
+			} else if (/^[+\-]|=/.test(a)) {
+				return io.out(`MSORT: ${a} : unknown option\n`);
+			} else if (fileName !== null) {
+				return io.out(`MSORT: ${a} : you may only specify one sort file.\n`);
+			} else {
+				fileName = a;
+			}
+		}
+		if (fileName === null && io.stdin === null) {
+			this.mode = 'stdin';
+			this.stdinLines = [];
+			this.stdinOneLine = true;
+			this.stdinThen = () => {
+				this.stdinOneLine = false;
+				this.mode = 'busy';
+				this.write('cannot rewind device');
+			};
+			this.render();
+			return;
+		}
+		let data = this.rawInput(io.stdin);
+		if (fileName !== null) {
+			const node = this.fs.lookup(fileName, this.cwd);
+			if (!node || node.isDir) return io.out(fileName + ' : unable to match file\n');
+			data = this.textOf(node);
+		}
+		const lines = this.records(data);
+		if (lines.length && (lines[0].length < 1 || lines[0].length > 1000)) {
+			return io.out('MSORT: Input record size  < 1  or  > 1000\n');
+		}
+		const keys = fields || [{ down: false, offset: 0, width: Infinity }];
+		const compare = (a, b) => {
+			for (const f of keys) {
+				const x = a.substr(f.offset, f.width);
+				const y = b.substr(f.offset, f.width);
+				if (x !== y) return (x < y ? -1 : 1) * (f.down ? -1 : 1);
+			}
+			return 0;
+		};
+		const sorted = [...lines].sort(compare);
+		if (descend) sorted.reverse();
+		if (!quiet) io.err('BLOCK SORT PHASE' + '.'.repeat(Math.max(1, Math.ceil(lines.length / chunk))) + '\n');
+		const target = replace ? fileName : outName;
+		const text = sorted.map((l) => l + '\x1e').join('');
+		if (target === null) return io.out(this.decodeText(text));
+		this.writeFile(target, text, io);
+	}
+
+	// eo's file of names and its command are the arguments that are not
+	// options; a single one is the command, with the names from the input.
+	static eoNames(args) {
+		return args.filter((a) => !/^[+\-]/.test(a) && !/^(dc|pc)=/.test(a));
+	}
+
+	// eo: run a command once for each line of a file (or of the input),
+	// the line put where pc= (@) is, or added on the end. dc= (`) deletes
+	// the character before it. +concat runs it once with all the lines.
+	cmdEo(args, io) {
+		const names = QnxShell.eoNames(args);
+		if (names.length === 0 || names.length > 2) {
+			return io.out('[1.2]\n' +
+				'use: eo [file] "command" [+concat] [-error] [+repeat] [+verbose]\n' +
+				'\t\t\t\t\t\t [dc=del_char] [pc=path_char]\n');
+		}
+		let del = '`';
+		let pathChar = '@';
+		let concat = false;
+		let verbose = false;
+		for (const a of args) {
+			if (a.startsWith('dc=')) del = a.slice(3, 4) || del;
+			else if (a.startsWith('pc=')) pathChar = a.slice(3, 4) || pathChar;
+			else if (/^\+c/.test(a)) concat = true;
+			else if (/^\+v/.test(a)) verbose = true;
+		}
+		let data = this.rawInput(io.stdin);
+		if (names.length === 2) {
+			const node = this.fs.lookup(names[0], this.cwd);
+			if (!node || node.isDir) return io.out(names[0] + ' : unable to match file\n');
+			data = this.textOf(node);
+		}
+		const command = names[names.length - 1];
+		const items = this.records(data).map((l) => l.trim()).filter(Boolean);
+		const build = (item) => {
+			let line = command.includes(pathChar) ? command.split(pathChar).join(item) : command + ' ' + item;
+			let out = '';
+			for (const ch of line) {
+				if (ch === del) out = out.slice(0, -1);
+				else out += ch;
+			}
+			return out;
+		};
+		const lines = concat ? (items.length ? [build(items.join(' '))] : []) : items.map(build);
+		for (const line of lines) {
+			if (line.length > 220) return io.out(`EO: \n${line.slice(0, 40)} Line limited to 220 chars.\n`);
+			if (verbose) this.write('\nEO: ' + line + '\n');
+			this.execute(line);
+		}
+	}
+
+	// slice: the timeslice, in ticks of a tick size. With no argument it
+	// reports the current setting; 1 tick of 50 ms after booting (seen on
+	// 4.10.05).
+	cmdSlice(args, io) {
+		const use = () => io.out('use: slice [num-ticks [tick-size]]\n' +
+			'               1           50\n' +
+			'where:  num-ticks = { 1 ... 255 }\n' +
+			'        tick-size = { 1, 2, 5, 10, 25, 50 }\n' +
+			'Note: If task +i reports your cpu speed to be less than 1500\n' +
+			'      avoid tick sizes of less than 10\n');
+		const current = QnxShell.slice || [1, 50];
+		if (args.length === 0) return io.out(`Current scale  ${current[0]} tick(s)  ${current[1]} msec\n`);
+		if (args.length > 2 || args.some((a) => !/^\d+$/.test(a))) return use();
+		const ticks = Number(args[0]);
+		const size = args.length > 1 ? Number(args[1]) : current[1];
+		if (ticks < 1 || ticks > 255) return io.out('SCALE: Invalid number of ticks.\n');
+		if (![1, 2, 5, 10, 25, 50].includes(size)) return io.out('SCALE: Invalid tick size.\n');
+		if (!this.isRoot) {
+			return io.out(args.length > 1 ? 'Unable to change tick size. Are you a super user\n'
+				: 'Unable to change number of ticks. Are you a super user\n');
+		}
+		QnxShell.slice = [ticks, size];
+	}
+
+	// nacc: network access to this machine's disks, devices and CPU.
+	// Nothing on the network here can use it, so a good command does nothing.
+	// With no argument it prints nothing (seen on 4.10.05).
+	cmdNacc(args, io) {
+		for (const a of args) {
+			if (/^[+\-]/.test(a) && !/^[+\-][rw]/.test(a)) return io.out(`NACC: ${a} - unknown option\n`);
+		}
+	}
+
+	// def_server: where the nameserver task is. Accepted, nothing to show.
+	cmdDefServer(args, io) {
+		const numbers = args.filter((a) => !/^\+l/.test(a));
+		if (numbers.length !== 2) return io.out('use: def_server node_id task_id [+local]\n');
+	}
+
+	// say: speech files to the Speech Administrator (/sys/speech, which the
+	// task list shows running). No sound is made here.
+	cmdSay(args, io) {
+		if (args.length === 0) return io.out('use: say speechf1 [speechf2]*\n');
+		for (const arg of args) {
+			const node = this.fs.lookup(arg, this.cwd);
+			if (!node || node.isDir) io.out(arg + ' : unable to match file\n');
+		}
+	}
+
+	// wait_for_char: wait for any key, or for the first letter of its
+	// argument; the key pressed is echoed. A wrong key is echoed and the
+	// prompt printed again. With more than one argument it prints a blank
+	// line and returns (seen on 4.10.05 with three; two is inferred).
+	// Control Rubout prints "Aborted" (from the binary, not seen).
+	cmdWaitForChar(args) {
+		if (args.length > 1) return this.write('\n');
+		this.waitChar = args.length ? args[0][0] : null;
+		this.waitPrompt = this.waitChar === null ? 'Press any one key to continue, <CTRL RUBOUT> to abort ...'
+			: `\ntype ${this.waitChar}, to continue, or <CTRL RUBOUT> to abort..`;
+		this.write(this.waitPrompt);
+		this.mode = 'waitkey';
+		this.render();
+	}
+
+	waitKey(key, ctrl) {
+		const rubout = key === 'Backspace' || key === 'Delete' || key === 'Rubout';
+		if (ctrl && rubout) {
+			this.write('\nAborted\n');
+		} else if (key.length !== 1 || ctrl) {
+			return;
+		} else if (this.waitChar !== null && key !== this.waitChar) {
+			this.write(key + this.waitPrompt);
+			this.render();
+			return;
+		} else {
+			this.write(key + '\n');
+		}
+		this.waitChar = null;
+		this.showPrompt();
+	}
+
+	// net: the nodes on the network and their resources, as listed on
+	// 4.10.05 in icon-emu: the fileserver (node 1) and this workstation
+	// (16, marked *). Only the line-by-line form works on an ICON; the
+	// graph forms need a terminal.
+	cmdNet(args, io) {
+		const rows = {
+			1: '  1   2.05b      163/490    28/40   199/200   1982     4   48    126   ------P-',
+			16: ' 16*  2.05b      258/490    27/40    64/64    1982     4   48     32   ------P-'
+		};
+		let first = 1;
+		let last = 255;
+		for (const a of args) {
+			if (/^\d+$/.test(a)) first = last = Number(a);
+			else if (a.startsWith('s=')) first = Number(a.slice(2));
+			else if (a.startsWith('e=')) last = Number(a.slice(2));
+			else if (/^\+[bhv]/.test(a)) return io.out("Can't find terminal\n");
+			else if (!/^(\+r|-c|-f|p=)/.test(a)) {
+				return io.out('[2.0]\n' +
+					'use: net [node id] [+box] [+horizontal] [+vertical]\n' +
+					'         [-clear] [-full_screen] [+repeat]\n' +
+					'         [s=start_node] [e=end_node] [p=priority]\n');
+			}
+		}
+		io.out("node  version      mem(k)   tasks     vc's   speed   ttys ports files   flags\n");
+		for (const node of [1, 16]) if (node >= first && node <= last) io.out(rows[node] + '\n');
 	}
 
 	// ----- house --------------------------------------------------------

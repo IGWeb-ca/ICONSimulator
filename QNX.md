@@ -43,7 +43,27 @@ the `$` and `%` prompts, white text on dark blue with a block cursor.
 abandoning a line; Control d ending keyboard input and leaving a nested `sh`;
 `chattr` options; `path` with no argument restoring the default path (its help
 says so; on the real system it seemed to empty the path instead);
-`who net` listing only this workstation.
+`who net` listing only this workstation. `size` of several files: icon-emu
+showed a blank line before `Total:` when run from `eo`, which is not
+simulated.
+
+**Added in December 2026 and recorded the same way:** `split`, `xlat`,
+`msort` (`BLOCK SORT PHASE.`, `+v` refused, `cannot rewind device` with no
+input), `eo` (`+v` prints a blank line and `EO: command` first), `slice`
+(1 tick of 50 ms after booting; only root may change it, "Are you a super
+user" without a question mark), `nacc` (silent, even with no argument),
+`def_server`, `say`, `silence`, `clearscreen`, `wait_for_char` (the key is
+echoed; a wrong one repeats the prompt; more than one argument prints a
+blank line and returns) and `net` (the fileserver and this workstation,
+QNX 2.05b; the graph options answer "Can't find terminal"). Also seen
+there: `type` and `stype` print `>` and `<` as text instead of redirecting.
+Inferred for these: `msort`'s dot per chunk beyond the first; `eo` going on
+after a failing command; `wait_for_char` with exactly two arguments, and its
+Control Rubout ("Aborted", from the binary); `net` for a node that isn't
+there (the heading only); `say` making no sound.
+
+`alive` is not simulated: in icon-emu it lists all 255 nodes as up, which is
+the emulator answering, not what a real network shows.
 
 **Simplified or not simulated:**
 - Programs on the disk that are not simulated answer `Not available` (a real
