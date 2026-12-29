@@ -62,14 +62,63 @@ after a failing command; `wait_for_char` with exactly two arguments, and its
 Control Rubout ("Aborted", from the binary); `net` for a node that isn't
 there (the heading only); `say` making no sound.
 
-`alive` is not simulated: in icon-emu it lists all 255 nodes as up, which is
-the emulator answering, not what a real network shows.
+**`edit`** (recorded December 2026) opens House's notebook editor
+(`programs/house-editor.js`) on its own. As seen on the real system: the
+name shown is the path as typed, or empty with no file ("notebook has no
+name" on saving); a file that doesn't exist yet opens empty, with size 0,
+and is made when saved; a directory opens as an empty notebook and a
+program as its bytes, and neither can be saved; user `icon` can't save
+("unable to save your notebook"); a missing `c=` file gives
+`nofile : Unable to match edit configuration file` and no editor; the
+screen is cleared on the way back. The pencil's `qnx` shows the return bar
+centred and inverse, and `edit` there answers "A window manager is already
+running". Not followed: on the real editor Control c types a control
+character, where House's editor takes it as `exit editor`.
+
+**The rest of /cmds and /util** (recorded December 2026, on a workstation
+with no printer, modem, floppy or DOS disk): `arch`, `old_arch`, `backup`,
+`bbt`, `chkfsys`, `dcheck`, `dcopy`, `dinit`, `fdformat`, `mount`, `park`,
+`stty`, `tcap`, `hi_res`, `nv_config`, `scsi_config`, `set_boot_type`,
+`set_display`, `setup`, `dfs`, `kill_dos`, `make_dos_disk`, `qdos`,
+`qdos_poll`, `qdos_spool`, `assign_printer`, `attach_printer`,
+`detach_printer`, `list`, `slist`, `sprint`, `print`, `print.f`,
+`print.f.lg`, `lprrm`, the four `kill_` print commands, `login`, `new_user`,
+`delete_user`, `new_password`, `update_pass`, `convert_pass`, `attach_net`,
+`detach_net`, `verify_net`, `convert_net`, `kill_vcs`, `hdcp`,
+`convert_phrase`, `decode_phrase`, `encode_phrase`, `cancel_macro`, `gks`,
+and the start and stop commands for speech, sound, gtask, ICON emulation,
+GKS, NAPLPS, the QNX tty, the memory, data, window and database managers.
+Their text is what the real system printed. Inferred or simplified:
+- Where only the bare command (or a bad option) was recorded, the other
+  forms answer `Not available`: `arch`, `old_arch`, `backup`, `bbt`, `dinit`
+  with a drive, `fdformat`, `tcap`, `dfs`, `make_dos_disk`, `hdcp`, `lprrm`,
+  `set_boot_type`, `set_display` with other arguments, `login` with a name.
+- `chkfsys 1` lists the tree as it is now and counts it as the real one did
+  (directories as files too, the root as both). The disk tree has no
+  extents, so their count is the recorded 75 more than one a file.
+- `dcheck`'s block count in K is assumed to be blocks / 2.
+- `park`: only Control c was tried. After Enter the program's own messages
+  are shown and the screen stops answering until the page is reloaded.
+- `attach_printer`, `detach_printer`, `new_user`, `delete_user` and
+  `new_password` ask their first question; an answer just returns to the
+  prompt. `detach_net` answers only `n`; `y` (which would take the
+  workstation off the network) was not tried.
+- `qdos_spool` really hangs the workstation; here Control c ends it.
+- `qdos` with a bad option: only "QDOS: Unknown option" and the Enter line.
+- The task list loses `/sys/speech`, `/sys/gtask` and `/sys/sysint` when
+  their services are stopped; the tasks that `gks_start` and `naplps_on`
+  add are not listed. `naplps_on` always prints task id 010f.
+- `qnx_tty_start` really leaves the prompt slightly lower and to the
+  right; here it only clears the screen. `gtask_start` after `gtask_stop`,
+  `hi_res` and leaving `qdos` turn the background black, as recorded.
 
 **Simplified or not simulated:**
 - Programs on the disk that are not simulated answer `Not available` (a real
-  shell message, used here for a different reason). That includes the editor,
-  House, Logo, BASIC, Pascal, `talk`, `ws`, `led` and the other
-  administration tools.
+  shell message, used here for a different reason): `alive` (icon-emu lists
+  all 255 nodes as up), `lo_res` (a 40-column screen), `edite` (the French
+  editor), `led`, `ws`, `talk`, and the full-screen programs `configure`,
+  `install_software`, `install_dos_pgm`, `font_ed`, `ied`, `wedit`,
+  `pascal` and `pascal_m`.
 - The text console is the simulator's 24 lines of 80 columns in the ICON's
   `standard` font. The real console draws the ROM's 8×10 font on 26 rows.
 - The colours start as the ROM default palette (F4F4) on both machines;

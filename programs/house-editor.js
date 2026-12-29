@@ -45,7 +45,7 @@ const EDITOR_JAR_HELP = ['jar.do.nothing', 'jar.centre', 'jar.underline', 'jar.r
 // The editor's messages, by the number of their help screen.
 const EDITOR_MSG = {
 	1: 'your line is too long', 4: 'no text is selected in the clipboard', 5: 'no text has been selected',
-	6: 'there is no text to save', 9: 'not enough room to save your notebook', 12: 'not found',
+	6: 'there is no text to save', 7: 'notebook has no name', 9: 'not enough room to save your notebook', 12: 'not found',
 	13: 'incorrect number of times to paste in', 14: 'you have not saved your notebook',
 	15: 'margins - tabs not in the correct format', 17: 'the margins are not set wide enough',
 	19: 'cannot find font file', 21: 'incorrect font file', 22: 'incorrect line number', 24: 'no text to search for',
@@ -1348,13 +1348,26 @@ class HouseEditor {
 			this.error(6);
 			return false;
 		}
+		if (!doc.name) {
+			this.error(7);
+			return false;
+		}
 		const { fs } = this.house;
-		const there = this.room.child(doc.name);
-		if (there && there.isDir || !this.house.isAttached(this.room) || !there && !this.goodNameQuiet(doc.name)) {
+		// Opened by the QNX command edit, the name is the path as typed.
+		let room = this.room;
+		let name = doc.name;
+		if (name.includes('/') || name.includes(':')) {
+			const place = fs.parentFor(name, this.room);
+			room = place ? place.dir : null;
+			name = place ? place.name : '';
+		}
+		const there = room && room.child(name);
+		if (!room || this.readOnly || there && (there.isDir || there.partial) || !this.house.isAttached(room) ||
+			!there && !this.goodNameQuiet(name)) {
 			this.error('kl');
 			return false;
 		}
-		const node = there || HouseFileStore.makeNode(fs, this.room, doc.name, false);
+		const node = there || HouseFileStore.makeNode(fs, room, name, false);
 		fs.setData(node, EditorText.bytes(doc.lines), QnxFileSystem.now(
 			typeof QnxShell !== 'undefined' ? QnxShell.clockOffset || 0 : 0));
 		node.houseNew = true;       // so that HouseFileStore keeps it

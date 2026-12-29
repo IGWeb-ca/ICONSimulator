@@ -314,7 +314,15 @@ class QnxShell extends Program {
 			// Opened from House: no login, start where House says.
 			const start = this.options.cwd && this.fs.lookup(this.options.cwd, this.fs.root);
 			if (start && start.isDir) this.cwd = start;
-			if (this.options.banner) this.write('=====  To return from QNX enter <CTRL> d  =====\n');
+			if (this.options.editor) {
+				// From the editor's pencil: the bar centred and inverse, then a
+				// blank line (seen on 4.10.05).
+				this.write(' '.repeat(16));
+				this.write('=====  To return from QNX enter <CTRL> d  =====', { inverse: true });
+				this.write('\n\n');
+			} else if (this.options.banner) {
+				this.write('=====  To return from QNX enter <CTRL> d  =====\n');
+			}
 		} else {
 			this.write('Cluster set to 1\n');
 			// Run the user's .login, as login does.
@@ -399,7 +407,7 @@ class QnxShell extends Program {
 			}
 		}
 		// The cursor: a solid block, as on the real console.
-		if (this.mode === 'prompt' || this.mode === 'stdin' || this.mode === 'helpTopic' || this.mode === 'waitkey') {
+		if (['prompt', 'stdin', 'helpTopic', 'waitkey', 'key'].includes(this.mode)) {
 			const col = Math.min(this.col, QNX_COLS - 1);
 			ctx.fillStyle = this.foreground;
 			ctx.fillRect(col * 8, this.row * h, 8, h);
@@ -432,6 +440,14 @@ class QnxShell extends Program {
 		}
 		if (this.mode === 'help') return this.helpKey(key);
 		if (this.mode === 'waitkey') return this.waitKey(key, ctrl);
+		if (this.mode === 'hung') return;
+		if (this.mode === 'key') {
+			if (key.length === 1 && !ctrl && this.onKey(key)) {
+				this.onKey = null;
+				this.showPrompt();
+			}
+			return;
+		}
 		if (this.mode === 'logoff') {
 			if (ctrl && /^z$/i.test(key)) this.finishLogoff();
 			return;
@@ -457,6 +473,17 @@ class QnxShell extends Program {
 				const onExit = this.options.onExit;
 				this.stop();
 				onExit();
+			} else if (letter === 'c' && this.mode === 'stdin' && this.stdinCtrlC) {
+				// A program's question: the prompt follows it on the same
+				// line, or Control c is ignored (as recorded for each).
+				const how = this.stdinCtrlC;
+				if (how === 'ignore') return;
+				this.stdinOneLine = false;
+				this.stdinCtrlC = null;
+				this.stdinLines = null;
+				this.stdinThen = null;
+				if (how === 'newline') this.write('\n');
+				this.showPrompt();
 			} else if (letter === 'c') {
 				// Break: abandon the line (inferred).
 				this.write('\n');
@@ -577,6 +604,7 @@ class QnxShell extends Program {
 		}
 
 		const command = this.findCommand(name);
+		this.commandName = name.slice(name.lastIndexOf('/') + 1);
 		if (!command) {
 			this.write(command === null ? 'Not available\n' : 'Cmd not found\n');
 			return '';
@@ -798,12 +826,90 @@ class QnxShell extends Program {
 			zap: { run: QnxShell.prototype.cmdZap },
 			// In /util
 			clearscreen: { run() { this.clearGrid(); } },
+			edit: { run: QnxShell.prototype.cmdEdit },
 			help: { run: QnxShell.prototype.cmdHelp },
 			house: { run: QnxShell.prototype.cmdHouse },
 			say: { run: QnxShell.prototype.cmdSay },
 			set_colour: { run: QnxShell.prototype.cmdSetColour },
 			silence: { run(args, io) { if (args.length) io.out('use: silence\n'); } },
-			wait_for_char: { run: QnxShell.prototype.cmdWaitForChar }
+			wait_for_char: { run: QnxShell.prototype.cmdWaitForChar },
+			// The rest of /cmds and /util (see "The rest of /cmds and /util")
+			arch: { run: QnxShell.prototype.cmdRecorded },
+			assign_printer: { run: QnxShell.prototype.cmdRecorded },
+			attach_net: { run: QnxShell.prototype.cmdRecorded },
+			attach_printer: { run: QnxShell.prototype.cmdAttachPrinter },
+			backup: { run: QnxShell.prototype.cmdRecorded },
+			bbt: { run: QnxShell.prototype.cmdRecorded },
+			cancel_macro: { run: QnxShell.prototype.cmdRecorded },
+			chkfsys: { run: QnxShell.prototype.cmdChkfsys },
+			convert_net: { run: QnxShell.prototype.cmdRecorded },
+			convert_pass: { run: QnxShell.prototype.cmdConvertPass },
+			convert_phrase: { run: QnxShell.prototype.waitForInput },
+			dcheck: { run: QnxShell.prototype.cmdDcheck },
+			dcopy: { run: QnxShell.prototype.cmdRecorded },
+			decode_phrase: { run: QnxShell.prototype.waitForInput },
+			delete_user: { run: QnxShell.prototype.cmdDeleteUser },
+			detach_net: { run: QnxShell.prototype.cmdDetachNet },
+			detach_printer: { run: QnxShell.prototype.cmdDetachPrinter },
+			dfs: { run: QnxShell.prototype.cmdRecorded },
+			dinit: { run: QnxShell.prototype.cmdDinit },
+			encode_phrase: { run: QnxShell.prototype.waitForInput },
+			fdformat: { run: QnxShell.prototype.cmdRecorded },
+			gks: { run(args, io) { io.out('use gks_start'); } },
+			gks_start: { run: QnxShell.prototype.cmdGksStart },
+			gks_stop: { run: QnxShell.prototype.cmdGksStop },
+			gtask_start: { run: QnxShell.prototype.cmdGtaskStart },
+			gtask_stop: { run: QnxShell.prototype.cmdGtaskStop },
+			hdcp: { run: QnxShell.prototype.cmdRecorded },
+			hi_res: { run: QnxShell.prototype.cmdHiRes },
+			icon_emul_start: { run: QnxShell.prototype.cmdRecorded },
+			icon_emul_stop: { run: QnxShell.prototype.cmdRecorded },
+			kill_dos: { run: QnxShell.prototype.cmdRecorded },
+			kill_list: { run: QnxShell.prototype.cmdRecorded },
+			kill_print: { run: QnxShell.prototype.cmdRecorded },
+			kill_slist: { run: QnxShell.prototype.cmdRecorded },
+			kill_sprint: { run: QnxShell.prototype.cmdRecorded },
+			kill_vcs: { run: QnxShell.prototype.cmdKillVcs },
+			list: { run: QnxShell.prototype.cmdRecorded },
+			login: { run: QnxShell.prototype.cmdLogin },
+			lprrm: { run: QnxShell.prototype.cmdRecorded },
+			make_dos_disk: { run: QnxShell.prototype.cmdRecorded },
+			mount: { run: QnxShell.prototype.cmdMount },
+			naplps_off: { run: QnxShell.prototype.cmdRecorded },
+			naplps_on: { run: QnxShell.prototype.cmdNaplpsOn },
+			naplps_start: { run: QnxShell.prototype.cmdNaplpsStart },
+			naplps_stop: { run: QnxShell.prototype.cmdRecorded },
+			new_password: { run: QnxShell.prototype.cmdNewPassword },
+			new_user: { run: QnxShell.prototype.cmdNewUser },
+			nv_config: { run: QnxShell.prototype.cmdNvConfig },
+			old_arch: { run: QnxShell.prototype.cmdRecorded },
+			park: { run: QnxShell.prototype.cmdPark },
+			print: { run: QnxShell.prototype.cmdRecorded },
+			'print.f': { run: QnxShell.prototype.cmdRecorded },
+			'print.f.lg': { run: QnxShell.prototype.cmdRecorded },
+			qdos: { run: QnxShell.prototype.cmdQdos },
+			qdos_poll: { run: QnxShell.prototype.waitForInput },
+			qdos_spool: { run: QnxShell.prototype.waitForInput },
+			qnx_tty_start: { run() { this.clearGrid(); } },
+			qnx_tty_stop: { run() { this.clearGrid(); } },
+			scsi_config: { run: QnxShell.prototype.cmdRecorded },
+			set_boot_type: { run: QnxShell.prototype.cmdRecorded },
+			set_display: { run: QnxShell.prototype.cmdSetDisplay },
+			setup: { run: QnxShell.prototype.cmdRecorded },
+			slist: { run: QnxShell.prototype.cmdRecorded },
+			sound_start: { run: QnxShell.prototype.cmdRecorded },
+			sound_stop: { run: QnxShell.prototype.cmdRecorded },
+			speech_start: { run: QnxShell.prototype.cmdSpeechStart },
+			speech_stop: { run: QnxShell.prototype.cmdSpeechStop },
+			sprint: { run: QnxShell.prototype.cmdRecorded },
+			stop_data_mgr: { run: QnxShell.prototype.cmdRecorded },
+			stop_dbase: { run: QnxShell.prototype.cmdRecorded },
+			stop_mmgr: { run: QnxShell.prototype.cmdStopMmgr },
+			stop_win_mgr: { run: QnxShell.prototype.cmdRecorded },
+			stty: { run: QnxShell.prototype.cmdStty },
+			tcap: { run: QnxShell.prototype.cmdRecorded },
+			update_pass: { run: QnxShell.prototype.cmdRecorded },
+			verify_net: { run: QnxShell.prototype.cmdRecorded }
 		};
 		return QnxShell.commands;
 	}
@@ -1252,7 +1358,12 @@ class QnxShell extends Program {
 	}
 
 	cmdTask(args, io) {
-		// As listed on a 4.10.05 workstation just after login.
+		// As listed on a 4.10.05 workstation just after login; speech_stop
+		// and gtask_stop take their tasks off it (gtask_stop /sys/sysint
+		// too). Tasks that gks_start and naplps_on add are not listed.
+		const s = QnxShell.services();
+		const gone = (line) => (!s.speech && line.startsWith('/sys/speech')) ||
+			(!s.gtask && (line.startsWith('/sys/gtask') || line.startsWith('/sys/sysint')));
 		io.out([
 			'name            tid  state   pri  flags   grp usr tty blked father son  brother',
 			'task admin      0001 READY    1  PLA----- 255 255  0  ----   ----  ----  ----',
@@ -1268,7 +1379,7 @@ class QnxShell extends Program {
 			'/sys/sysint     010b RECEIVE  4  ---C---- 255 255  0  0000   ----  ----  ----',
 			'/sys/snap_admin 030c RECEIVE  8  ---C---- 255 255  0  1200   0004  ----  0206',
 			'/cmds/task      220d REPLY    8  -------- 255 255  0  0001   0206  ----  ----'
-		].join('\n') + '\n');
+		].filter((line) => !gone(line)).join('\n') + '\n');
 	}
 
 	// ----- p, locate, diff, set_colour (recorded on 4.10.05 in icon-emu) -----
@@ -1885,17 +1996,453 @@ class QnxShell extends Program {
 		for (const node of [1, 16]) if (node >= first && node <= last) io.out(rows[node] + '\n');
 	}
 
+	// ----- The rest of /cmds and /util (recorded on 4.10.05 in icon-emu) --
+	//
+	// Each was run on the archived disk in icon-emu (December 2026), on a
+	// workstation with no printer, modem, floppy or DOS disk. Where only the
+	// bare command (or a bad option) was recorded, other forms answer
+	// "Not available"; QNX.md lists them and what else is inferred.
+
+	// Fixed text, as recorded: the bare command, and a bad option where
+	// that was tried.
+	static recorded() {
+		const archUse = 'use: arch [drive] CReate  nfiles\n' +
+			'or:  arch [drive] DIrectory [p=pattern]\n' +
+			'or:  arch [drive] SAve    [file]* [x=xfile]\n' +
+			'or:  arch [drive] REstore [index | file | p=pattern]* [>file]\n';
+		const noPrinter = 'PRINT (8511): Node 16 has no default printer.\n';
+		const printF = (name) => `${name} [1.01] -- Portion of "print" which formats files\n\n` +
+			'Syntax: This program should not be run from the command-line.\n';
+		const killJob = 'Killing current print job on default printer.\n';
+		return {
+			arch: archUse,
+			old_arch: archUse,
+			backup: 'use: backup src_directory dest_directory [options]*\n' +
+				'options : d=date t=time l=nlevels p=[^]pattern pd=[^]pattern r=record_file\n' +
+				'          +a -c +d +o -v -p\n',
+			bbt: 'use: [node_id] bbt physical_drive [p=partition_no] [+save] [+update] [+verbose]\n',
+			dcopy: 'Drive 1 is not a floppy or ramdisk\n',
+			dfs: '[DFS 1.11C]: DOS File System\n' +
+				'dfs start [node] drive_spec* [options] [mode_spec] [ext_spec*]\n\n' +
+				'dfs add [node] [drive_spec*] [mode_spec] [ext_spec*]\n\n' +
+				'dfs rem [node] [dos_drive*] [ext_spec]\n\n' +
+				'dfs mode [node] mode_spec\n\n' +
+				'dfs query [node] [+f]\n\n' +
+				'dfs stop [node]\n\n' +
+				'    Drive_spec: dos_drive=qnx_drive[(rwm)][,cluster_size,no_fat,no_dir\n' +
+				'                                            ,fat_size,fat_offset]\n' +
+				'    Drive_spec: dos_drive=pseudo_disk_file_name[(rwm)]\n' +
+				'    Options: [F=number_files] [N=number_buffers]\n\n\n' +
+				'    Mode_spec: [+t | +b | +d] [D=b|t]\n\n' +
+				'    Ext_spec: [E=fname] [B=ext[,ext*]] [T=ext[,ext*]]\n',
+			fdformat: 'FDFORMAT [02.01]\n' +
+				'Formats a diskette on the fileserver or workstation diskette drive\n' +
+				'Syntax: fdformat drive [h=heads t=tracks n=sectors/track] [-pause]\n' +
+				'                       [+Patch] [-stagger]\n',
+			hdcp: 'Usage: /util/hdcp s=src_nid, d=dst_nid, f=dest_hdwr [e=err_fname] [+e] [+p]\n',
+			lprrm: 'Usage: lprrm daemon_port\n',
+			make_dos_disk: '[1.2]\n' +
+				'use: make_dos_disk  file    [s=size[K]] [+floppy]\n' +
+				'     make_dos_disk  d=drive [s=size[K]] [+floppy]\n',
+			set_boot_type: 'Usage: set_boot_type +fsys\n       set_boot_type -fsys\n',
+			tcap: 'use: tcap CREATE number_nodes\n' +
+				'     tcap APPEND tcap_file_name [terminal_name]  (default is all)\n' +
+				'     tcap DEFINE terminal_name\n' +
+				'     tcap DELETE terminal_name [occurrence]\n' +
+				'     tcap SET    terminal_name [ >$dev ]\n' +
+				'     tcap COPY   terminal_name new_terminal_name\n' +
+				'     tcap KEYS  [ <$dev ]\n' +
+				'     tcap QUERY [ <$dev ]\n' +
+				'     tcap LIST\n\n' +
+				'You may use an f=tcap_filename to override the default of /config/tcap.dbase\n',
+			// The same whatever the arguments
+			assign_printer: { any: 'Node 16 has no default printer.\n' },
+			attach_net: { any: 'ATTACH_NET (30504): This workstation is not detached.\n' },
+			cancel_macro: { any: 'cannot dregister naplps task\n' },
+			convert_net: { any: '' },
+			icon_emul_start: { any: 'ICON Emulator task not designed to run on this machine type\n' },
+			icon_emul_stop: { any: 'ICON_EMUL_STOP: ICON emulator not running\n' },
+			kill_dos: { any: '' },
+			kill_list: { any: killJob },
+			kill_print: { any: killJob },
+			kill_slist: { any: killJob },
+			kill_sprint: { any: killJob },
+			list: { any: noPrinter },
+			naplps_off: { any: '' },
+			naplps_stop: { any: 'naplps drivers not mounted\n' },
+			print: { any: noPrinter },
+			'print.f': { any: printF('PRINT.F') },
+			'print.f.lg': { any: printF('PRINT.F') },
+			scsi_config: { any: 'SCSI_ADMIN: Error - Not implemented on this machine.\n' +
+				'SCSI_CONFIG: Error - Unable to start SCSI administrator.\n' },
+			setup: { any: 'SETUP: This program is not implemented on this machine.\n' },
+			slist: { any: noPrinter },
+			sound_start: { any: 'Sound administrator may only be run on the ICON2.\n' },
+			sound_stop: { any: 'Sound admin is not running.\n' },
+			sprint: { any: noPrinter },
+			stop_data_mgr: { any: '\nNo data manager task is running\n' },
+			stop_dbase: { any: 'STOP_DBASE (121999): Unable to find the administrator on node 16\n' },
+			stop_win_mgr: { any: '\nNo window manager task is running\n' },
+			update_pass: { any: 'Locking network user database.\n' },
+			verify_net: { any: 'Checking the network configuration file ...\nNode 255\nDone.\n' }
+		};
+	}
+
+	// A command from the table above.
+	cmdRecorded(args, io) {
+		const entry = QnxShell.recorded()[this.commandName];
+		if (typeof entry === 'object') return io.out(entry.any);
+		if (args.length === 0) return io.out(entry);
+		this.write('Not available\n');
+	}
+
+	// A question on the line; the answer goes to then(line). Control c
+	// leaves at once, with the prompt straight after the question (seen
+	// for attach_printer, new_user and others).
+	ask(then, options = {}) {
+		this.mode = 'stdin';
+		this.stdinLines = [];
+		this.stdinOneLine = true;
+		this.stdinCtrlC = options.ctrlC || 'same line';
+		this.stdinThen = (lines) => {
+			this.stdinOneLine = false;
+			this.stdinCtrlC = null;
+			this.mode = 'busy';
+			then(lines[0] || '');
+		};
+		this.render();
+	}
+
+	// A program that waits for typed input and shows nothing; Control c
+	// ends it (convert_phrase, decode_phrase, encode_phrase, qdos_poll).
+	waitForInput() {
+		this.mode = 'stdin';
+		this.stdinLines = [];
+		this.stdinThen = () => { this.mode = 'busy'; };
+		this.render();
+	}
+
+	cmdChkfsys(args, io) {
+		if (args.length === 0) return io.out('[1.2]\nuse: chkfsys  drive_number [b=file] [f=file] [-stats] [-pause]\n');
+		if (args[0] !== '1' || args.slice(1).some((a) => !/^(-s|-p|[bf]=)/.test(a))) {
+			return io.out('CHKFSYS: Unable to access drive\n');
+		}
+		// Every entry in directory order, each directory followed by what
+		// is in it. Directories count as files too, and the root as both
+		// (the recorded totals: 32, 780, 11548 blocks).
+		let dirs = 1;
+		let files = 1;
+		let blocks = 7;
+		let most = 0;
+		let largest = 0;
+		const walk = (dir) => {
+			most = Math.max(most, dir.children.length);
+			for (const node of dir.children) {
+				io.out((node.isDir ? 'Directory' : '     File') + ' [16]1:' + node.path + '\n');
+				files++;
+				blocks += node.blocks;
+				if (node.isDir) {
+					dirs++;
+					walk(node);
+				} else {
+					largest = Math.max(largest, node.blocks);
+				}
+			}
+		};
+		walk(this.fs.root);
+		// Extents are not in the disk tree: the recorded 75 beyond one a file.
+		const extents = files + 75;
+		const per = (a, b) => Math.floor(a / Math.max(1, b));
+		io.out('\n           Directories   Files        Extents    Blocks\n' +
+			`Totals      ${pad(dirs, 2)}/disk  ${pad(files, 6)}/disk  ${pad(extents, 6)}/disk ${pad(blocks, 7)}/disk\n` +
+			`Maximums              ${pad(most, 5)}/dir    ${pad(13, 5)}/file ${pad(largest, 6)}/file\n` +
+			`Averages              ${pad(per(files, dirs), 5)}/dir    ${pad(per(extents, files), 5)}/file ${pad(per(blocks, files), 6)}/file\n\n` +
+			'Checking rebuilt bitmap....\nRebuilt bitmap agrees with existing bitmap\n');
+	}
+
+	cmdDcheck(args, io) {
+		if (args.length === 0) {
+			return io.out('[1.3]\nuse: dcheck drive [n=num_blks] [b=bad_blocks_file] [+mark] [-pause] [-verbose]\n');
+		}
+		if (args[0] !== '1') return io.out('DCHECK: unable to access drive\n');
+		const n = args.find((a) => a.startsWith('n='));
+		const count = n ? Number(n.slice(2)) : this.fs.totalBlocks;
+		if (!Number.isInteger(count) || count < 1 || count > this.fs.totalBlocks) return io.out('DCHECK: invalid number of blocks\n');
+		const check = () => this.write(`Checking ${count} blocks (${Math.floor(count / 2)}K)\nDisk is OK\n`);
+		if (args.includes('-pause') || args.includes('-p')) return check();
+		this.write('Please press <ENTER> to continue.');
+		this.ask(() => { check(); });
+	}
+
+	cmdDinit(args, io) {
+		if (args.length === 0) return io.out('DINIT: no drive no.\n');
+		if (args.some((a) => /^\+/.test(a))) return io.out('DINIT: invalid option\n');
+		this.write('Not available\n');
+	}
+
+	cmdMount(args, io) {
+		if (args.length > 0) return io.out('MOUNT: unknown form of mount command\n');
+		io.out('Drive 1:    Hard, 32.8M, REMOTE on node 1\n' +
+			'Drive 2:  Floppy,  640k, p=1, REMOTE on node 1\n' +
+			'$tty0  = $con   ,     Serial at 0001\n' +
+			'$tty1  = $slpr  ,     Serial at FAE1\n' +
+			'$tty2  = $mdm   ,     Serial at FAE3\n' +
+			'$tty3  = $plpr  ,   Parallel at FAC3\n' +
+			'Library(6A): Software Math\n');
+	}
+
+	// park: Enter was not tried on the real system. The messages after it
+	// are the program's own; the screen then hangs until the page reloads
+	// (inferred, as the real one hangs the machine).
+	cmdPark(args, io) {
+		if (args.length > 0) return io.out('Usage: [fileserver nid] park\n');
+		this.write('This command will cause this fileserver to hang.\n' +
+			'Type <ENTER> to continue or <CTRL>c to abort:');
+		this.ask(() => {
+			this.write('The hard disk light on this fileserver should now be on.\n' +
+				'Please turn this fileserver off after which you may safely move it.\n');
+			this.mode = 'hung';
+			this.render();
+		});
+	}
+
+	cmdStty(args, io) {
+		const options = ['echo', 'edit', 'etab', 'ers', 'edel', 'igate', 'oflow', 'mapcr'];
+		for (const a of args) {
+			const m = /^[+\-]([a-z]+)$/.exec(a);
+			if (!m || !options.includes(m[1])) return io.out(`STTY: '${a}' unknown option\n`);
+		}
+		if (args.length > 0) return;
+		io.out('$tty0 = $con, Serial at 0001\n' +
+			'Options: +echo +edit +etab +ers +edel +igate +oflow +mapcr\n' +
+			' break=03h     esc=1Ah     rub=7Fh     can=18h     eot=04h      up=0Bh\n' +
+			'  down=0Ah    left=08h        =0Ch        =06h     ins=D2h     del=D3h\n' +
+			'Baud=0, Par=none, Stop=0, Bits=0\n');
+	}
+
+	// hi_res: the background turns black, nothing else is printed.
+	cmdHiRes(args, io) {
+		if (args.length > 0) return io.out('use: hi_res\n');
+		QnxShell.colours = [1, (QnxShell.colours || [5, 16])[1]];
+		this.render();
+	}
+
+	cmdNvConfig() {
+		this.clearGrid();
+		this.write('                    Configuration set by NV RAM contents\n\n' +
+			'        Network node number     16\n\n' +
+			'        Hardware Serial Number  105-870315-002\n' +
+			'        Software Serial Number  105-870315-002\n\n' +
+			'        Machine Type            ICON Workstation\n\n' +
+			'        Hardware Options        Installed\n' +
+			'        ----------------------------------------------------------\n' +
+			'        Memory                  512 KB\n' +
+			'        Monitor                 Roland Colour CC-141\n' +
+			'        Local diskette drive    no\n' +
+			'        Serial port             yes\n' +
+			'        Parallel port           no\n\n' +
+			'        This machine will try to load the Operating System from\n' +
+			'            remote fileserver 1\n' +
+			'        Boot file type is 1.\n');
+	}
+
+	// set_display: set_colour's report with the resolution and monitor;
+	// with colours it sets them as set_colour does, the first two
+	// arguments unused (inferred from its usage message).
+	cmdSetDisplay(args, io) {
+		if (args.length >= 4 && args.every((a) => /^\d+$/.test(a))) {
+			return this.cmdSetColour(args.slice(2), io);
+		}
+		if (args.length > 0) return this.write('Not available\n');
+		const current = QnxShell.colours || [5, 16];
+		io.out('Current Screen Resolution:\n    1 bpp.\nCurrent Monitor Type:\n    RGBI.\nCurrent Colour Settings:\n');
+		current.forEach((c, i) => io.out(`    Colour ${i} is ${QNX_COLOURS[c][0]}.\n`));
+	}
+
+	// qdos: there is no DOS disk on this system.
+	cmdQdos(args) {
+		this.clearGrid();
+		const bad = args.some((a) => /^[+\-]/.test(a) && !/^(-f|-k|-v|-me|-ms|\+b)/.test(a));
+		this.write('\n' + (bad ? 'QDOS: Unknown option' : 'QDOS: Unable to access disk: 1') + '\nPress [Enter] to resume QNX.');
+		this.ask(() => {
+			// Back to a black screen (seen on 4.10.05).
+			QnxShell.colours = [1, (QnxShell.colours || [5, 16])[1]];
+			this.clearGrid();
+		}, { ctrlC: 'ignore' });
+	}
+
+	cmdAttachPrinter() {
+		this.write('\nDevice  Name    Type\n' +
+			'     1  $slpr   Serial\n' +
+			'     2  $mdm    Serial\n' +
+			'     3  $plpr   Parallel\n\n' +
+			'Device to attach printer to: ');
+		this.ask(() => {});
+	}
+
+	cmdDetachPrinter() {
+		this.write('Enter the name of the printer to detach: ');
+		this.ask(() => {});
+	}
+
+	// The user database programs: their first question; answering one is
+	// not simulated (the prompt comes back).
+	cmdNewUser() {
+		this.write('\nEnter new login name (type <CTRL-C> to quit):  ');
+		this.ask(() => {});
+	}
+
+	cmdDeleteUser() {
+		this.write('\nEnter user name to be deleted (type <CTRL-C> to quit): ');
+		this.ask(() => {});
+	}
+
+	cmdNewPassword() {
+		this.write('Login name: ');
+		this.ask(() => {});
+	}
+
+	// convert_pass: rewrites the user database and lists it. Fields, as
+	// recorded: name, (password, not shown), group.member, home, initial
+	// command, cluster.
+	cmdConvertPass(args, io) {
+		const users = [
+			['icon', '0.2', '[1]1:/user/icon', '.login'],
+			['root', '255.255', '[1]1:/', ''],
+			['supervisor', '0.0', '[1]1:/util', ''],
+			['teacher', '0.1', '[1]1:/user/teacher', '.login']
+		];
+		const tab = '        ';
+		let text = '\n';
+		for (const [name, id, home, init] of users) {
+			text += `${name}\n${tab}\n${tab}${id}\n${tab}${home}\n${tab}${init}\n${tab}cluster id: 1\n`;
+		}
+		io.out(text + 'Conversion completed.\n');
+	}
+
+	// detach_net: one key, y or n. "y" (which would take this workstation
+	// off the network) was not tried, so only "n" answers.
+	cmdDetachNet() {
+		this.write('DETACH workstation 16 (y/n) ? ');
+		this.mode = 'key';
+		this.onKey = (key) => {
+			if (key.toLowerCase() !== 'n') return false;
+			this.write('\nno\ndetach_net cancelled.\n');
+			return true;
+		};
+		this.render();
+	}
+
+	cmdKillVcs(args, io) {
+		if (args.length !== 1 || !/^\d+$/.test(args[0])) return io.out('[2.0]\nuse: kill_vcs node_id\n');
+	}
+
+	// The background services: speech, gtask (the graphics task), gks and
+	// NAPLPS. They are on after booting except gks and NAPLPS.
+	static services() {
+		if (!QnxShell.serviceState) QnxShell.serviceState = { speech: true, gtask: true, gks: false, naplps: 0 };
+		return QnxShell.serviceState;
+	}
+
+	cmdSpeechStart(args, io) {
+		const s = QnxShell.services();
+		if (s.speech) return io.out('LPC (speech) admin already running.\n');
+		s.speech = true;
+	}
+
+	cmdSpeechStop() {
+		QnxShell.services().speech = false;
+	}
+
+	cmdGtaskStart(args, io) {
+		const s = QnxShell.services();
+		if (s.gtask) return io.out('gtask is already started (i.e. the gtask port is taken).\n');
+		s.gtask = true;
+		// Starting it again clears the screen to black (seen on 4.10.05).
+		QnxShell.colours = [1, (QnxShell.colours || [5, 16])[1]];
+		this.clearGrid();
+	}
+
+	cmdGtaskStop() {
+		QnxShell.services().gtask = false;
+		this.clearGrid();
+	}
+
+	cmdGksStart(args, io) {
+		QnxShell.services().gks = true;
+		io.out('gks task version 1.2 installed\n');
+	}
+
+	cmdGksStop(args, io) {
+		const s = QnxShell.services();
+		if (!s.gks) return io.out('gks task is not running\n');
+		s.gks = false;
+	}
+
+	// naplps_on prints the new task's id (010f and 0606 were seen).
+	cmdNaplpsOn(args, io) {
+		io.out('010f\n');
+	}
+
+	// naplps_start: its task's id, then its usage arrives after the prompt,
+	// leaving the cursor on an empty line with no new prompt (seen on
+	// 4.10.05 with no arguments).
+	cmdNaplpsStart(args, io) {
+		io.out('070e\n');
+		this.later(() => {
+			if (this.mode !== 'prompt' || this.line !== '') return;
+			this.write('USE: naplps_start [-c] bits_per_pixel x_resolution [x_pos y_pos width height]\n\n' +
+				'where x_pos, y_pos, width, and height are in pixel co-ordinates.\n');
+			this.render();
+		}, 400);
+	}
+
+	cmdStopMmgr(args, io) {
+		if (args.length > 0) io.out('Usage: stop_mmgr\n');
+	}
+
+	// login: back to the login screen, as after logoff but at once.
+	cmdLogin(args, io) {
+		if (args.length > 0) return this.write('Not available\n');
+		this.mode = 'logoff';
+		this.finishLogoff();
+	}
+
 	// ----- house --------------------------------------------------------
 
 	// House (programs/house.js) takes over the screen and comes back to
 	// this prompt when it ends. Without it, "Not available".
 	cmdHouse(args, io) {
 		if (typeof window.HouseProgram !== 'function') return io.out('Not available\n');
+		this.runHouse({});
+	}
+
+	// edit: House's notebook editor (programs/house-editor.js) on its own.
+	// Seen on 4.10.05: any name opens, even a directory's or a program's
+	// (which then can't be saved); a missing c= file stops it first; the
+	// screen is cleared on the way back. From the editor's own QNX, the
+	// editor is already running.
+	cmdEdit(args, io) {
+		if (typeof window.HouseProgram !== 'function' || typeof window.HouseEditor !== 'function') {
+			return io.out('Not available\n');
+		}
+		if (this.options.editor) return io.out('A window manager is already running\n');
+		const config = args.find((a) => a.startsWith('c='));
+		if (config) {
+			const node = this.fs.lookup(config.slice(2), this.cwd);
+			if (!node || node.isDir) return io.out(`\n ${config.slice(2)} : Unable to match edit configuration file\n`);
+		}
+		const names = args.filter((a) => !a.startsWith('c='));
+		this.runHouse({ edit: names[0] || '' });
+	}
+
+	runHouse(options) {
 		const manager = this.simulator.programManager;
 		const shell = this;
 		this.stop();
 		this.mode = 'house';
 		const house = new window.HouseProgram(this.simulator, {
+			...options,
 			user: this.user,
 			cwd: this.cwd.path,
 			onExit: () => {

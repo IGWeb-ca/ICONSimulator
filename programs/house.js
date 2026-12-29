@@ -238,6 +238,8 @@ class HouseProgram extends Program {
 	//   cwd:    the room to start in (a path); House starts in the shell's
 	//           current directory (confirmed), the home room from the menu
 	//   onExit: called instead of returning to the menu when House ends
+	//   edit:   a notebook to open in the editor at once, for the QNX
+	//           command edit; House ends when the editor does
 	constructor(simulator, options = {}) {
 		super(simulator);
 		this.options = options;
@@ -286,6 +288,7 @@ class HouseProgram extends Program {
 		if (!this.cwd.isDir) this.cwd = this.home;
 		this.mode = 'room';
 		this.dirty = true;
+		if (this.options.edit !== undefined) this.editFromShell(this.options.edit);
 		this.loop();
 	}
 
@@ -1035,6 +1038,7 @@ class HouseProgram extends Program {
 			const shell = new QnxShell(this.simulator, this.user, {
 				cwd: this.cwd.path,
 				banner: true,
+				editor: !!this.editor,
 				onExit: () => {
 					manager.currentProgram = this;
 					// The shell may have changed this room or removed it.
@@ -1074,6 +1078,24 @@ class HouseProgram extends Program {
 			this.mode = 'room';
 			this.changed();
 		});
+	}
+
+	// The QNX command edit: the editor alone, on a notebook that may not
+	// exist yet (it is made when saved).
+	// Seen on 4.10.05: the name shown is the path as typed (empty with no
+	// file); a directory opens as an empty notebook and a program as its
+	// bytes, and neither can be saved; nor can anything by user icon.
+	editFromShell(path) {
+		const node = path ? this.fs.lookup(path, this.cwd) : null;
+		const shown = node && !node.isDir ? node : { name: '', data: '' };
+		this.mode = 'editor';
+		this.editor = new HouseEditor(this, shown, () => {
+			this.editor = null;
+			this.leave();
+		});
+		this.editor.note.name = path || '';
+		this.editor.readOnly = this.user !== 'root' || !!(node && (node.isDir || node.partial));
+		this.editor.fromShell = true;
 	}
 
 	// ----- Typing --------------------------------------------------------------
