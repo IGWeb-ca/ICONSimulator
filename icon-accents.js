@@ -73,6 +73,22 @@ const ICON_DEAD_KEYS = {
     GraveEszett: { unshifted: 'grave', shifted: null },
 };
 
+// The combining mark for each accent letter.
+const ICON_COMBINING = { A: '\u0300', B: '\u0301', C: '\u0302', D: '\u0303', H: '\u0308', K: '\u0327' };
+
+// INFERRED: an accented letter that recode does not list, but that the ICON's
+// own standard font draws (ICON_STANDARD_A1 in bitmap-font.js, taken from the
+// disk's font), such as the capitals À Â Ê Î Ô Û È Ù Ë Ï Ü, is taken to
+// compose the same way. Returns the character, or null.
+function iconFontComposed(accent, base) {
+    const mark = ICON_COMBINING[accent];
+    if (!mark || !/^[A-Za-z]$/.test(base)) return null;
+    const char = (base + mark).normalize('NFC');
+    if (char.length !== 1) return null;
+    const font = typeof ICON_STANDARD_A1 !== 'undefined' ? ICON_STANDARD_A1 : '';
+    return font.includes(char) ? char : null;
+}
+
 class IconAccentComposer {
     constructor() {
         this.pending = null;     // accent LETTER (e.g. 'B') awaiting a base letter
@@ -120,6 +136,8 @@ class IconAccentComposer {
         const entry = ICON_ACCENT_TABLE[accent];
         const hit = entry && entry.combos[base];
         if (hit) return { text: hit[0], composed: true };
+        const drawn = iconFontComposed(accent, base);
+        if (drawn) return { text: drawn, composed: true };
         return { text: base, composed: false, rejectedAccent: accent };
     }
 }

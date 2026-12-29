@@ -56,7 +56,9 @@ user" without a question mark), `nacc` (silent, even with no argument),
 echoed; a wrong one repeats the prompt; more than one argument prints a
 blank line and returns) and `net` (the fileserver and this workstation,
 QNX 2.05b; the graph options answer "Can't find terminal"). Also seen
-there: `type` and `stype` print `>` and `<` as text instead of redirecting.
+there: `type` and `stype` print `>` and `<` as text instead of redirecting,
+and a `>`, `>>` or `<` on its own takes the next word as its file
+(`echo a > b`).
 Inferred for these: `msort`'s dot per chunk beyond the first; `eo` going on
 after a failing command; `wait_for_char` with exactly two arguments, and its
 Control Rubout ("Aborted", from the binary); `net` for a node that isn't
@@ -112,21 +114,75 @@ Their text is what the real system printed. Inferred or simplified:
   right; here it only clears the screen. `gtask_start` after `gtask_stop`,
   `hi_res` and leaving `qdos` turn the background black, as recorded.
 
+### `edite`, `lo_res`, `led`, `ws`, `alive` and `font_ed`
+
+All six were recorded in icon-emu (4.10.05) as well as read from their help
+pages and programs.
+
+- **`edite`** is `edit` in French: House's notebook editor with the menus,
+  boxes, line counter (`ligne  22  col   53  taille    0`) and messages
+  from `/util/edite`. Its menus are 224 pixels wide and placed by the
+  pointer, and HELP only says `il est impossible de fournir la documentation
+  demandée`, as recorded. Its menu items and messages are matched to the
+  English ones by their order in the two programs. Where the counter sits
+  is inferred.
+- **Accents**: text is kept as the ICON keeps it, as recorded: an accented
+  letter is 0x19, the accent's letter and the base letter (`é` is
+  `19 42 65`); `ß`, `»` and `«` are 0x19 and one byte (`19 7B`, `19 3B`,
+  `19 2B`). Capitals with accents that the ICON's font draws but recode does
+  not list (À Â Ê Î Ô Û È Ù Ë Ï Ü) are taken to compose the same way
+  (inferred). Text written with `>` is stored the same way.
+- **`lo_res`** clears the screen to black in 40 columns of the disk's
+  `standard.dbl` letters. Programs still lay out their lines for 80 columns,
+  so they wrap at 40, as recorded. `hi_res` goes back to 80 and clears the
+  screen if it was in 40. `gtask_start` is taken to go back to 80 too.
+- **`led`** follows its help page, with the prompts from `/cmds/led.init`
+  (`*`, and `.` for lines typed in), `led` and the line count at the start,
+  the count after `w`, `?5 invalid line number or line range` and a blank
+  line for an error (the number alone after `ovr`), patterns that ignore
+  case, Control c (a new prompt) and Control d (leaves at once), all as
+  recorded. Error number 6 was not seen; the others follow the order of the
+  messages in `/cmds/led`. Autosave (`os`) is accepted and does nothing.
+- **`ws`** shows each command as a blank line and `WS: ` and the command,
+  asks `Execute? ` with one key for `+query`, `Enter string for 1st @? `
+  for `@?`, and `Returned error status. Continue? ` for `+error`, as
+  recorded. Control c at `Execute? ` goes on to the next command, and at
+  the other one-key questions goes back to the prompt, as recorded. A
+  command has an error status here only when it is not found;
+  `+locked` matches nothing, `+modified` matches what was changed in this
+  browser.
+- **`alive`** prints `Node  Status` and a line for each node 1 to 255.
+  Each node keeps its own list (`n=` shows another's; a node not on the
+  network shows only the heading). The lists start with this network's two
+  nodes, 1 and 16, up and the others down, as a poller would find them
+  (inferred: the emulator starts with all 255 up).
+- **`font_ed`** (`programs/font-ed.js`) matches the recorded screens pixel
+  for pixel: the table, the two views, the grid, the three menus and the
+  scratch pad. A press fills or clears a square (the views choose which).
+  Also as recorded: the table runs down each column (`@ABC…` in column 4),
+  a press on it does nothing, a menu opens with its top on a text line
+  near the pointer, the moves bring in a blank row or column, the last
+  message (or a question with its answer) stays on the line, and a
+  character number with no hex digits shows character 0. The rest of what
+  the FILE items do is inferred from the program's text. Fonts are read
+  from the server's copies of the disk's fonts, or from a file it wrote.
+
 **Simplified or not simulated:**
 - Programs on the disk that are not simulated answer `Not available` (a real
-  shell message, used here for a different reason): `alive` (icon-emu lists
-  all 255 nodes as up), `lo_res` (a 40-column screen), `edite` (the French
-  editor), `led`, `ws`, `talk`, and the full-screen programs `configure`,
-  `install_software`, `install_dos_pgm`, `font_ed`, `ied`, `wedit`,
-  `pascal` and `pascal_m`.
-- The text console is the simulator's 24 lines of 80 columns in the ICON's
-  `standard` font. The real console draws the ROM's 8×10 font on 26 rows.
+  shell message, used here for a different reason): `talk`, and the
+  full-screen programs `configure`, `install_software`, `install_dos_pgm`,
+  `ied`, `wedit`, `pascal` and `pascal_m`.
+- The text console is the simulator's 24 lines of 80 (or 40) columns in the
+  ICON's `standard` font. The real console draws the ROM's 8×10 font on 26 rows.
 - The colours start as the ROM default palette (F4F4) on both machines;
   `set_colour` changes them until the page is reloaded. Whether an ICON 2
   started with the same colours is not checked.
 - `diff +e` (line-editor scripts), `+m` and `s=` are accepted but give normal
   output; `locate`'s `w=` and `x=` follow the help page, not a recording.
-- Changes to files last until the page is reloaded, not across visits.
+- Files and directories made, changed, renamed or removed are kept in the
+  visitor's browser (localStorage), together with House's changes, and come
+  back on the next visit, whether made at the prompt, in `edit` or in House.
+  Permissions and attributes set with `chattr` are not kept.
 - Binary files: only their first 1,024 bytes are kept, so `cat` and `dump` of
   a program show its start only.
 - Only node 1, drive 1 exists: `[1]1:/path` and `1:/path` work, other nodes and

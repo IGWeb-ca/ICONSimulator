@@ -41,6 +41,9 @@ const QNX_USERS = {
 	icon: { home: '/user/icon', password: '', group: 1, member: 1 }
 };
 
+// 0x19 and one more byte: ß, » and « (seen on 4.10.05, typed in edite).
+const QNX_SIGNS = { '{': 'ß', ';': '»', '+': '«' };
+
 const two = (n) => String(n).padStart(2, '0');
 const pad = (value, width) => String(value).padStart(width);
 
@@ -228,6 +231,7 @@ class QnxFileSystem {
 		node.date = date;
 		node.data = '';
 		node.blocks = 1;
+		this.changed(node);
 		return node;
 	}
 
@@ -237,6 +241,49 @@ class QnxFileSystem {
 		node.size = data.length;
 		node.blocks = Math.max(1, Math.ceil(data.length / 512));
 		node.date = date;
+		this.changed(node);
+	}
+
+	// ----- Changes kept in the browser -----------------------------------
+	//
+	// Files and directories made or changed, by the shell or by House, are
+	// kept in localStorage by HouseFileStore (programs/house.js): each is
+	// marked houseNew, and the disk's own entries that are removed or
+	// renamed are listed in houseRemoved by their old paths.
+
+	changed(node) {
+		node.houseNew = true;
+		this.dirty = true;
+	}
+
+	// Take an entry out of its directory, remembering it if it is the disk's.
+	removeNode(node) {
+		if (!this.houseRemoved) this.houseRemoved = new Set();
+		if (!node.houseNew) this.houseRemoved.add(node.path);
+		node.parent.remove(node);
+		node.parent = null;
+		this.dirty = true;
+	}
+
+	// A rename: the old path is gone and the entry, with all it holds, is
+	// kept under its new one.
+	rename(node, name) {
+		if (!this.houseRemoved) this.houseRemoved = new Set();
+		const mark = (n) => {
+			if (!n.houseNew) this.houseRemoved.add(n.path);
+			n.houseNew = true;
+			if (n.isDir) n.children.forEach(mark);
+		};
+		mark(node);
+		node.name = name;
+		this.dirty = true;
+	}
+
+	// Write the changes now, if there are any.
+	keep() {
+		if (!this.dirty) return;
+		this.dirty = false;
+		if (typeof HouseFileStore !== 'undefined') HouseFileStore.save(this);
 	}
 }
 
@@ -263,7 +310,14 @@ class QnxShell extends Program {
 			QnxShell.fileSystem = QnxFileSystem.builtIn(Object.keys(QnxShell.prototype.commandTable()).filter((n) => !QnxShell.BUILTINS.has(n)));
 			QnxShell.fromImage = false;
 		}
-		return QnxShell.fileSystem;
+		// The changes kept from earlier visits, by House or by the shell.
+		const fs = QnxShell.fileSystem;
+		if (typeof HouseFileStore !== 'undefined' && !fs.houseApplied) {
+			fs.houseApplied = true;
+			HouseFileStore.apply(fs, HouseFileStore.read());
+		}
+		fs.dirty = false;
+		return fs;
 	}
 
 	// options (for House's QNX icon): cwd, the directory to start in; banner,
@@ -317,8 +371,10 @@ class QnxShell extends Program {
 			if (this.options.editor) {
 				// From the editor's pencil: the bar centred and inverse, then a
 				// blank line (seen on 4.10.05).
-				this.write(' '.repeat(16));
-				this.write('=====  To return from QNX enter <CTRL> d  =====', { inverse: true });
+				const bar = this.options.french ? '=====  Pour quitter QNX, appuyer sur <CTRL> d  ====='
+					: '=====  To return from QNX enter <CTRL> d  =====';
+				this.write(' '.repeat(Math.floor((80 - bar.length) / 2)));
+				this.write(bar, { inverse: true });
 				this.write('\n\n');
 			} else if (this.options.banner) {
 				this.write('=====  To return from QNX enter <CTRL> d  =====\n');
@@ -346,6 +402,12 @@ class QnxShell extends Program {
 
 	// ----- Screen -------------------------------------------------------
 
+	// 80 columns, or 40 after lo_res (until hi_res). The tty does not know:
+	// programs still lay their lines out for 80, and they wrap at 40.
+	get cols() {
+		return QnxShell.columns || QNX_COLS;
+	}
+
 	blankRow() {
 		return Array.from({ length: QNX_COLS }, () => ({ ch: ' ', inverse: false, underline: false }));
 	}
@@ -372,7 +434,7 @@ class QnxShell extends Program {
 				this.newline();
 				continue;
 			}
-			if (this.col >= QNX_COLS) this.newline();
+			if (this.col >= this.cols) this.newline();
 			this.grid[this.row][this.col++] = { ch, inverse: !!style.inverse, underline: !!style.underline };
 		}
 	}
@@ -387,30 +449,39 @@ class QnxShell extends Program {
 		const h = TEXT_CELL_HEIGHT;
 		ctx.fillStyle = this.background;
 		ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+		const cols = this.cols;
+		const w = 640 / cols;
 		for (let r = 0; r < QNX_ROWS; r++) {
 			const cells = this.grid[r];
-			for (let c = 0; c < QNX_COLS; c++) {
+			for (let c = 0; c < cols; c++) {
 				const cell = cells[c];
-				const x = c * 8;
+				const x = c * w;
 				const y = r * h;
 				let color = this.foreground;
 				if (cell.inverse) {
 					ctx.fillStyle = this.foreground;
-					ctx.fillRect(x, y, 8, h);
+					ctx.fillRect(x, y, w, h);
 					color = this.background;
 				}
-				if (cell.ch !== ' ') this.font.drawText80(cell.ch, x, y, color);
+				if (cell.ch !== ' ') {
+					// The console's letters sit 1 pixel left of their cells in
+					// 80 columns and 2 in 40, and its _ two ICON rows higher
+					// than the font's (measured on 4.10.05).
+					const up = cell.ch === '_' ? 4 : 0;
+					if (cols === 40) this.font.drawText40(cell.ch, x - 2, y - up, color);
+					else this.font.drawText80(cell.ch, x - 1, y - up, color);
+				}
 				if (cell.underline) {
 					ctx.fillStyle = color;
-					ctx.fillRect(x, y + h - 2, 8, 2);
+					ctx.fillRect(x, y + h - 2, w, 2);
 				}
 			}
 		}
 		// The cursor: a solid block, as on the real console.
 		if (['prompt', 'stdin', 'helpTopic', 'waitkey', 'key'].includes(this.mode)) {
-			const col = Math.min(this.col, QNX_COLS - 1);
+			const col = Math.min(this.col, cols - 1);
 			ctx.fillStyle = this.foreground;
-			ctx.fillRect(col * 8, this.row * h, 8, h);
+			ctx.fillRect(col * w, this.row * h, w, h);
 		}
 	}
 
@@ -425,6 +496,7 @@ class QnxShell extends Program {
 		}
 		this.mode = 'prompt';
 		this.line = '';
+		if (this.fs) this.fs.keep();    // what a program changed while it ran
 		this.write(this.prompt);
 		this.render();
 	}
@@ -442,10 +514,20 @@ class QnxShell extends Program {
 		if (this.mode === 'waitkey') return this.waitKey(key, ctrl);
 		if (this.mode === 'hung') return;
 		if (this.mode === 'key') {
-			if (key.length === 1 && !ctrl && this.onKey(key)) {
-				this.onKey = null;
-				this.showPrompt();
+			// onKey answers true (done: the prompt follows), 'handled' (it
+			// has gone on itself) or false (not a key it takes). Enter is
+			// passed only to those marked enter.
+			// A Control c is passed only to those with a ctrlC of their own.
+			const onKey = this.onKey;
+			const ctrlC = ctrl && /^c$/i.test(key) && onKey.ctrlC;
+			if (!ctrlC && (ctrl || !(key.length === 1 || (key === 'Enter' && onKey.enter)))) return;
+			const answer = ctrlC ? onKey.ctrlC() : onKey(key);
+			if (!answer) return;
+			if (this.onKey === onKey) this.onKey = null;
+			if (answer === true || this.mode === 'key' && !this.onKey) {
+				if (this.mode === 'key') this.mode = 'busy';
 			}
+			if (answer === true || this.mode === 'busy') this.showPrompt();
 			return;
 		}
 		if (this.mode === 'logoff') {
@@ -458,6 +540,7 @@ class QnxShell extends Program {
 			const letter = key.toLowerCase();
 			if (letter === 'd' && this.mode === 'stdin') {
 				// Control d ends the input; what was typed on the line counts.
+				this.stdinEof = true;
 				if (this.line) {
 					this.stdinLines.push(this.line);
 					this.line = '';
@@ -478,6 +561,18 @@ class QnxShell extends Program {
 				// line, or Control c is ignored (as recorded for each).
 				const how = this.stdinCtrlC;
 				if (how === 'ignore') return;
+				if (typeof how === 'function') {
+					// The program decides (led: a new line and its prompt).
+					this.line = '';
+					this.stdinOneLine = false;
+					this.stdinCtrlC = null;
+					this.stdinLines = null;
+					this.stdinThen = null;
+					this.mode = 'busy';
+					how();
+					if (this.mode === 'busy') this.showPrompt();
+					return;
+				}
 				this.stdinOneLine = false;
 				this.stdinCtrlC = null;
 				this.stdinLines = null;
@@ -530,7 +625,7 @@ class QnxShell extends Program {
 	backspace() {
 		if (this.col === 0 && this.row > 0) {
 			this.row--;
-			this.col = QNX_COLS;
+			this.col = this.cols;
 		}
 		this.col--;
 		const inverse = this.mode === 'helpTopic';
@@ -583,10 +678,15 @@ class QnxShell extends Program {
 		// type and stype are sh's own and take > and < as text: "type b >t"
 		// prints "b >t" (seen on 4.10.05).
 		const literal = ['type', 'stype'].includes(words[0]);
-		for (const word of literal ? [] : words) {
-			if (word.startsWith('>>')) { outFile = word.slice(2); append = true; }
-			else if (word.startsWith('>')) { outFile = word.slice(1); append = false; }
-			else if (word.startsWith('<')) inFile = word.slice(1);
+		// A bare > >> or < takes the next word as its file: "echo a > b"
+		// works on the real system (seen on 4.10.05).
+		const list = literal ? [] : words;
+		for (let i = 0; i < list.length; i++) {
+			const word = list[i];
+			const target = (n) => word.length > n ? word.slice(n) : (i + 1 < list.length ? list[++i] : '');
+			if (word.startsWith('>>')) { outFile = target(2); append = true; }
+			else if (word.startsWith('>')) { outFile = target(1); append = false; }
+			else if (word.startsWith('<')) inFile = target(1);
 			else rest.push(word);
 		}
 		if (!literal) words = rest;
@@ -603,10 +703,17 @@ class QnxShell extends Program {
 			stdin = this.textOf(node);
 		}
 
+		// "+zz - unknown shell option" (seen on 4.10.05, run by ws).
+		if (name.startsWith('+')) {
+			this.write(name + ' - unknown shell option\n');
+			this.status = 1;
+			return '';
+		}
 		const command = this.findCommand(name);
 		this.commandName = name.slice(name.lastIndexOf('/') + 1);
 		if (!command) {
 			this.write(command === null ? 'Not available\n' : 'Cmd not found\n');
+			this.status = 1;
 			return '';
 		}
 
@@ -627,6 +734,7 @@ class QnxShell extends Program {
 				io.stdin = input;
 				command.run.call(this, args, io);
 				if (outFile !== null) this.writeRedirect(outFile, buffer.join(''), append);
+				this.fs.keep();
 			};
 			this.render();
 			return undefined;
@@ -635,8 +743,10 @@ class QnxShell extends Program {
 		command.run.call(this, args, io);
 		if (outFile !== null) {
 			this.writeRedirect(outFile, buffer.join(''), append);
+			this.fs.keep();
 			return '';
 		}
+		this.fs.keep();
 		return buffer.join('');
 	}
 
@@ -650,7 +760,7 @@ class QnxShell extends Program {
 	}
 
 	writeRedirect(path, text, append) {
-		const data = text.replace(/\n/g, '\x1e');
+		const data = QnxShell.encodeText(text).replace(/\n/g, '\x1e');
 		const target = this.fs.lookup(path, this.cwd);
 		const date = QnxFileSystem.now(this.clockOffset);
 		if (!this.isRoot || (target && target.isDir)) {
@@ -695,6 +805,32 @@ class QnxShell extends Program {
 	}
 
 	// Text of a file as it would print: RS ends a line.
+	// Text as typed -> ICON bytes: an accented letter is 0x19, the accent's
+	// letter and the base letter; other characters are code page 437.
+	static encodeText(text) {
+		const accents = { '\u0300': 'A', '\u0301': 'B', '\u0302': 'C', '\u0303': 'D', '\u0308': 'H', '\u0327': 'K' };
+		let out = '';
+		for (const ch of text) {
+			if (ch.charCodeAt(0) < 0x80) {
+				out += ch;
+				continue;
+			}
+			const sign = Object.keys(QNX_SIGNS).find((k) => QNX_SIGNS[k] === ch);
+			if (sign) {
+				out += '\x19' + sign;
+				continue;
+			}
+			const parts = ch.normalize('NFD');
+			if (parts.length === 2 && accents[parts[1]] && /[A-Za-z]/.test(parts[0])) {
+				out += '\x19' + accents[parts[1]] + parts[0];
+				continue;
+			}
+			const code = typeof CP437_TO_UNICODE !== 'undefined' ? CP437_TO_UNICODE.indexOf(ch.charCodeAt(0)) : -1;
+			out += code >= 0x80 ? String.fromCharCode(code) : '?';
+		}
+		return out;
+	}
+
 	textOf(node) {
 		return node.data || '';
 	}
@@ -714,7 +850,9 @@ class QnxShell extends Program {
 			const c = data.charCodeAt(i);
 			if (c === 0x1E || c === 0x0A) out += '\n';
 			else if (c === 0x0D) continue;
-			else if (c === 0x19 && i + 2 < data.length && accents[data.charCodeAt(i + 1)]) {
+			else if (c === 0x19 && i + 1 < data.length && QNX_SIGNS[data[i + 1]]) {
+				out += QNX_SIGNS[data[++i]];
+			} else if (c === 0x19 && i + 2 < data.length && accents[data.charCodeAt(i + 1)]) {
 				out += (data[i + 2] + accents[data.charCodeAt(i + 1)]).normalize('NFC');
 				i += 2;
 			} else if (c >= 0x80 && typeof CP437_TO_UNICODE !== 'undefined') out += String.fromCharCode(CP437_TO_UNICODE[c]);
@@ -827,6 +965,7 @@ class QnxShell extends Program {
 			// In /util
 			clearscreen: { run() { this.clearGrid(); } },
 			edit: { run: QnxShell.prototype.cmdEdit },
+			edite: { run: QnxShell.prototype.cmdEdit },
 			help: { run: QnxShell.prototype.cmdHelp },
 			house: { run: QnxShell.prototype.cmdHouse },
 			say: { run: QnxShell.prototype.cmdSay },
@@ -862,6 +1001,7 @@ class QnxShell extends Program {
 			gtask_stop: { run: QnxShell.prototype.cmdGtaskStop },
 			hdcp: { run: QnxShell.prototype.cmdRecorded },
 			hi_res: { run: QnxShell.prototype.cmdHiRes },
+			lo_res: { run: QnxShell.prototype.cmdLoRes },
 			icon_emul_start: { run: QnxShell.prototype.cmdRecorded },
 			icon_emul_stop: { run: QnxShell.prototype.cmdRecorded },
 			kill_dos: { run: QnxShell.prototype.cmdRecorded },
@@ -870,6 +1010,10 @@ class QnxShell extends Program {
 			kill_slist: { run: QnxShell.prototype.cmdRecorded },
 			kill_sprint: { run: QnxShell.prototype.cmdRecorded },
 			kill_vcs: { run: QnxShell.prototype.cmdKillVcs },
+			led: { run: QnxShell.prototype.cmdLed },
+			font_ed: { run: QnxShell.prototype.cmdFontEd },
+			alive: { run: QnxShell.prototype.cmdAlive },
+			ws: { run: QnxShell.prototype.cmdWs },
 			list: { run: QnxShell.prototype.cmdRecorded },
 			login: { run: QnxShell.prototype.cmdLogin },
 			lprrm: { run: QnxShell.prototype.cmdRecorded },
@@ -1031,10 +1175,11 @@ class QnxShell extends Program {
 				io.out('ZAP: unable to zap\n');
 			} else {
 				// zap removes a directory too, with everything in it (seen on 4.10.05).
-				node.parent.remove(node);
+				const parent = node.parent;
 				if (this.cwd === node || this.fs.partsOf(this.cwd).join('/').startsWith(this.fs.partsOf(node).join('/') + '/')) {
-					this.cwd = node.parent;
+					this.cwd = parent;
 				}
+				this.fs.removeNode(node);
 				io.out(arg + ': file zapped\n');
 			}
 		}
@@ -1055,7 +1200,7 @@ class QnxShell extends Program {
 		if (node === this.cwd) return io.out('You may not specify your current directory\n');
 		if (node.children.length > 0) return io.out('Directory is NOT empty. Release all substructure first\n');
 		if (!this.isRoot || !node.parent) return io.out(args[0] + ' : permission denied\n');
-		node.parent.remove(node);
+		this.fs.removeNode(node);
 	}
 
 	cmdMkdir(args, io) {
@@ -1065,6 +1210,7 @@ class QnxShell extends Program {
 			return io.out(args[0] + ' : permission denied\n');
 		}
 		const dir = place.dir.add(new QnxNode(place.name, true));
+		this.fs.changed(dir);
 		dir.date = QnxFileSystem.now(this.clockOffset);
 		dir.first = this.fs.nextFirst++;
 		dir.attr = 0x3F;
@@ -1302,7 +1448,7 @@ class QnxShell extends Program {
 					if (/^n=/.test(option)) {
 						const newName = option.slice(2);
 						if (node.parent.child(newName)) io.out('CHATTR: filename already exists\n');
-						else node.name = newName;
+						else this.fs.rename(node, newName);
 						continue;
 					}
 					if (/^[gms]=/.test(option)) continue;
@@ -2101,6 +2247,7 @@ class QnxShell extends Program {
 	// for attach_printer, new_user and others).
 	ask(then, options = {}) {
 		this.mode = 'stdin';
+		this.stdinEof = false;
 		this.stdinLines = [];
 		this.stdinOneLine = true;
 		this.stdinCtrlC = options.ctrlC || 'same line';
@@ -2108,9 +2255,832 @@ class QnxShell extends Program {
 			this.stdinOneLine = false;
 			this.stdinCtrlC = null;
 			this.mode = 'busy';
-			then(lines[0] || '');
+			then(lines[0] || '', this.stdinEof);
 		};
 		this.render();
+	}
+
+	// ----- led, the line editor ----------------------------------------
+	//
+	// Built from its help page (/help/qnx/led) and the messages in
+	// /cmds/led. It starts by running /cmds/led.init ("oc1*" and "oc2.": the
+	// prompts), then the commands given after the file name, then reads
+	// commands from the keyboard.
+
+	cmdLed(args, io) {
+		if (args.length && /^[+\-]/.test(args[0])) return io.out('use: led [file] [commands]*\n');
+		const led = {
+			lines: [], cur: 0, file: null, modified: false, last: null, lastNew: '',
+			prompt: '', inPrompt: '', nullChar: '', page: 23, dual: false, verbose: true, expand: false,
+			io, quit: false
+		};
+		this.led = led;
+		const init = this.fs.lookup('/cmds/led.init', this.fs.root);
+		if (init && !init.isDir) for (const line of this.textLines(init.data || '')) this.ledCommand(line);
+		// Seen on 4.10.05: "led", then the file's line count; a missing file
+		// is reported before and after.
+		if (args[0]) {
+			led.file = args[0];
+			const node = this.fs.lookup(args[0], this.cwd);
+			if (!node || node.isDir) {
+				this.write(args[0] + ': Unable to open\nled\n');
+				this.ledError(8);
+			} else {
+				this.write('led\n');
+				this.ledRead(args[0], 0, true);
+				this.write(led.lines.length + '\n');
+			}
+		} else {
+			this.write('led\n');
+		}
+		// The commands after the file name run first, with no prompt.
+		const queue = args.slice(1);
+		let typed = false;
+		const next = () => {
+			while (queue.length && !led.quit) {
+				const command = queue.shift();
+				if (this.ledCommand(command, next) === 'input') return;
+			}
+			if (led.quit) {
+				if (typed) this.write('\n');
+				return this.ledDone();
+			}
+			this.write(led.prompt);
+			this.ask((line, eof) => {
+				if (eof && line === '') {
+					// Control d leaves at once, unsaved or not.
+					this.write('\n');
+					return this.ledDone();
+				}
+				typed = true;
+				queue.push(line);
+				next();
+			}, { ctrlC: () => { this.write('\n'); next(); } });
+		};
+		led.next = next;
+		next();
+	}
+
+	ledDone() {
+		this.led = null;
+		this.mode = 'busy';
+	}
+
+	// "?5 invalid line number or line range" and a blank line; after ovr
+	// the number alone (seen on 4.10.05). Numbers 2, 4, 5, 7, 8 and 13 were
+	// seen; the others follow the order of the messages in /cmds/led, with
+	// one number (6) not known.
+	ledError(n) {
+		const messages = { 1: 'out of memory', 2: 'unknown command', 3: 'invalid pattern specification',
+			4: 'buffer has been modified, use qq to quit without saving', 5: 'invalid line number or line range',
+			7: 'current file not defined', 8: 'unable to access file', 9: 'syntax error', 10: 'file name too long',
+			11: 'unknown option', 12: 'line greater than 256 chars', 13: 'pattern not found' };
+		this.write(this.led.verbose ? `?${n} ${messages[n]}\n\n` : `?${n}\n`);
+		return 'error';
+	}
+
+	ledRead(path, after, first) {
+		const led = this.led;
+		const node = this.fs.lookup(path, this.cwd);
+		if (!node || node.isDir) return first ? 'ok' : this.ledError(9);
+		const lines = this.textLines(node.data || '');
+		led.lines.splice(after, 0, ...lines);
+		led.cur = after + lines.length;
+		if (!first) led.modified = true;
+		return 'ok';
+	}
+
+	// A pattern as a JavaScript regular expression (see the help page).
+	ledPattern(text) {
+		const led = this.led;
+		if (text === '') {
+			if (!led.last) return null;
+			return led.last;
+		}
+		let out = '';
+		for (let i = 0; i < text.length; i++) {
+			const ch = text[i];
+			if (ch === '\\' && i + 1 < text.length) {
+				out += text[++i].replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+			} else if (ch === '[') {
+				const end = text.indexOf(']', i + 2);
+				if (end < 0) return undefined;
+				out += '[' + text.slice(i + 1, end).replace(/\\/g, '\\\\') + ']';
+				i = end;
+			} else if (ch === '@' && text[i + 1] === '(') {
+				const end = text.indexOf(')', i);
+				const n = Number(text.slice(i + 2, end));
+				if (end < 0 || !Number.isInteger(n)) return undefined;
+				out += `(?<=^.{${Math.max(0, n - 1)}})`;
+				i = end;
+			} else if (ch === '^' && i === 0) out += '^';
+			else if (ch === '$' && i === text.length - 1) out += '$';
+			else if (ch === '.') out += '.';
+			else if (ch === '*' && i > 0) out += '*';
+			else out += ch.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+		}
+		try {
+			led.last = new RegExp(out, led.dual ? 'g' : 'gi');
+		} catch (e) {
+			return undefined;
+		}
+		return led.last;
+	}
+
+	// One line address at s[at]: returns { n, at } or null; n may be out of range.
+	ledAddress(s, at) {
+		const led = this.led;
+		let n = null;
+		const ch = s[at];
+		if (/[0-9]/.test(ch || '')) {
+			const m = /^[0-9]+/.exec(s.slice(at));
+			n = Number(m[0]);
+			at += m[0].length;
+		} else if (ch === '.') {
+			n = led.cur;
+			at++;
+		} else if (ch === '$') {
+			n = led.lines.length;
+			at++;
+		} else if (ch === '&') {
+			n = led.cur + led.page;
+			at++;
+		} else if (ch === '/' || ch === '?') {
+			const end = s.indexOf(ch, at + 1);
+			const body = end < 0 ? s.slice(at + 1) : s.slice(at + 1, end);
+			const re = this.ledPattern(body);
+			if (!re) return { error: re === null ? 13 : 3 };
+			at = end < 0 ? s.length : end + 1;
+			const count = led.lines.length;
+			n = 0;
+			for (let k = 1; k <= count; k++) {
+				const i = ch === '/' ? (led.cur + k - 1) % count : (led.cur - k - 1 + count * 2) % count;
+				re.lastIndex = 0;
+				if (re.test(led.lines[i])) {
+					n = i + 1;
+					break;
+				}
+			}
+			if (!n) return { error: 13 };
+		} else if (ch !== '+' && ch !== '-') {
+			return null;
+		}
+		if (n === null) n = led.cur;
+		while (s[at] === '+' || s[at] === '-') {
+			const m = /^[0-9]*/.exec(s.slice(at + 1));
+			const by = m[0] ? Number(m[0]) : 1;
+			n += s[at] === '+' ? by : -by;
+			at += 1 + m[0].length;
+		}
+		return { n, at };
+	}
+
+	// Run one command line. Returns 'input' when it waits for typed lines
+	// (then calls done when finished), else 'ok', 'error' or 'quit'.
+	ledCommand(s, done = () => {}) {
+		const led = this.led;
+		let at = 0;
+		let from = null;
+		let to = null;
+		if (s[0] === '*') {
+			from = 1;
+			to = led.lines.length;
+			at = 1;
+		} else if (s === '&') {
+			at = 0;          // alone, & is the page command
+		} else {
+			const a = this.ledAddress(s, 0);
+			if (a && a.error) return this.ledError(a.error);
+			if (a) {
+				from = to = a.n;
+				at = a.at;
+				if (s[at] === ',') {
+					const b = this.ledAddress(s, at + 1);
+					if (!b || b.error) return this.ledError(b ? b.error : 5);
+					to = b.n;
+					at = b.at;
+				}
+			}
+		}
+		const given = from !== null;
+		const command = s[at] || '';
+		const rest = s.slice(at + 1);
+		const count = led.lines.length;
+		const range = (dflFrom, dflTo = dflFrom) => {
+			const f = given ? from : dflFrom;
+			const t = given ? to : dflTo;
+			if (f < 1 || t > count || f > t) return null;
+			return [f, t];
+		};
+		const show = (i) => {
+			let text = led.lines[i - 1];
+			if (led.expand) text = text.replace(/[\x00-\x1f\x7f]/g, (c) => '\\' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+			this.write((text === '' ? led.nullChar : text) + '\n');
+		};
+		const input = (at0, replace) => {
+			// Lines up to one holding a single period, each after the input prompt.
+			const added = [];
+			const more = () => {
+				this.write(led.inPrompt);
+				const finish = () => {
+					led.lines.splice(at0, replace, ...added);
+					led.cur = added.length ? at0 + added.length : Math.min(at0, led.lines.length);
+					if (added.length || replace) led.modified = true;
+					this.mode = 'busy';
+				};
+				this.ask((line, eof) => {
+					if (eof && line === '') {
+						// Control d ends the input, and led too (seen on 4.10.05:
+						// the prompt shows, then the shell's).
+						finish();
+						this.write(led.prompt + '\n');
+						return this.ledDone();
+					}
+					if (line === '.') {
+						finish();
+						done();
+						return;
+					}
+					added.push(line);
+					more();
+				}, { ctrlC: () => {
+					// Control c drops the line being typed and ends the input.
+					this.write('\n');
+					finish();
+					done();
+				} });
+			};
+			more();
+			return 'input';
+		};
+		switch (command) {
+		case '': {
+			// A line number alone prints that line; Enter alone, the next.
+			const n = given ? to : led.cur + 1;
+			if (n < 1 || n > count) return this.ledError(5);
+			led.cur = n;
+			show(n);
+			return 'ok';
+		}
+		case 'p': {
+			const r = range(led.cur);
+			if (!r) return this.ledError(5);
+			for (let i = r[0]; i <= r[1]; i++) show(i);
+			led.cur = r[1];
+			return 'ok';
+		}
+		case '&': {
+			if (given || count === 0) return this.ledError(given ? 8 : 5);
+			// A page from the current line (seen on 4.10.05: at the last line, it).
+			const first = Math.max(1, led.cur);
+			const last = Math.min(count, first + led.page - 1);
+			for (let i = first; i <= last; i++) show(i);
+			led.cur = last;
+			return 'ok';
+		}
+		case '=':
+			this.write((given ? to : led.cur) + '\n');
+			return 'ok';
+		case 'a':
+		case 'i': {
+			const n = given ? to : led.cur;
+			if (n < 0 || n > count || (command === 'i' && count && n < 1)) return this.ledError(5);
+			return input(command === 'a' ? n : Math.max(0, n - 1), 0);
+		}
+		case 'c': {
+			const r = range(led.cur);
+			if (!r) return this.ledError(5);
+			return input(r[0] - 1, r[1] - r[0] + 1);
+		}
+		case 'd': {
+			const r = range(led.cur);
+			if (!r) return this.ledError(5);
+			led.lines.splice(r[0] - 1, r[1] - r[0] + 1);
+			led.cur = Math.min(r[0], led.lines.length);
+			led.modified = true;
+			return 'ok';
+		}
+		case 'j': {
+			const r = range(led.cur, led.cur + 1);
+			if (!r || r[0] === r[1] && !given) return this.ledError(5);
+			const [f, t] = r[0] === r[1] ? [r[0], r[0] + 1] : r;
+			if (t > count) return this.ledError(5);
+			led.lines.splice(f - 1, t - f + 1, led.lines.slice(f - 1, t).join(''));
+			led.cur = f;
+			led.modified = true;
+			return 'ok';
+		}
+		case 'k':
+		case 'm': {
+			const r = range(led.cur);
+			const dest = this.ledAddress(rest, 0);
+			if (!r || !dest || dest.error || dest.n < 0 || dest.n > count) return this.ledError(5);
+			const lines = led.lines.slice(r[0] - 1, r[1]);
+			let after = dest.n;
+			if (command === 'm') {
+				if (after >= r[0] && after < r[1]) return this.ledError(5);
+				led.lines.splice(r[0] - 1, lines.length);
+				if (after >= r[1]) after -= lines.length;
+			}
+			led.lines.splice(after, 0, ...lines);
+			led.cur = after + lines.length;
+			led.modified = true;
+			return 'ok';
+		}
+		case 's': {
+			const r = range(led.cur);
+			if (!r) return this.ledError(5);
+			const m = /^([0-9]*)(.)/.exec(rest);
+			if (!m) return this.ledError(9);
+			const nth = m[1] ? Number(m[1]) : 0;
+			const delim = m[2];
+			const parts = rest.slice(m[0].length).split(delim);
+			if (parts.length < 2) return this.ledError(9);
+			const re = this.ledPattern(parts[0]);
+			if (!re) return this.ledError(re === null ? 13 : 3);
+			const repl = parts[1];
+			let hit = false;
+			for (let i = r[0]; i <= r[1]; i++) {
+				let seen = 0;
+				re.lastIndex = 0;
+				const line = led.lines[i - 1];
+				const out = line.replace(re, (match) => {
+					seen++;
+					if (nth && seen !== nth) return match;
+					hit = true;
+					return repl.replace(/\\&|&/g, (x) => (x === '&' ? match : '&'));
+				});
+				if (out !== line) {
+					led.lines[i - 1] = out;
+					led.modified = true;
+					led.cur = i;
+				} else if (hit) led.cur = i;
+			}
+			if (!hit && !led.inGlobal) return this.ledError(13);
+			return 'ok';
+		}
+		case 'g':
+		case 'v': {
+			const r = range(1, count);
+			if (!r) return this.ledError(5);
+			const delim = rest[0];
+			const end = rest.indexOf(delim, 1);
+			if (!delim || end < 0) return this.ledError(9);
+			const re = this.ledPattern(rest.slice(1, end));
+			if (!re) return this.ledError(re === null ? 13 : 3);
+			const commands = rest.slice(end + 1) || 'p';
+			// Mark the lines first, as they move while the commands run.
+			const marked = new Map();
+			for (let i = r[0]; i <= r[1]; i++) {
+				re.lastIndex = 0;
+				const line = led.lines[i - 1];
+				if (re.test(line) === (command === 'g')) marked.set(line, (marked.get(line) || 0) + 1);
+			}
+			const keep = led.last;
+			led.inGlobal = true;
+			for (let i = 1; i <= led.lines.length; i++) {
+				const line = led.lines[i - 1];
+				if (!marked.get(line)) continue;
+				marked.set(line, marked.get(line) - 1);
+				led.cur = i;
+				led.last = keep;
+				const before = led.lines.length;
+				if (this.ledCommand(commands) === 'error') break;
+				i += led.lines.length - before;
+			}
+			led.inGlobal = false;
+			return 'ok';
+		}
+		case 'w': {
+			const r = range(1, count);
+			if (count && !r) return this.ledError(5);
+			const name = rest.trim() || led.file;
+			if (!name) return this.ledError(7);
+			if (name.length > 64) return this.ledError(10);
+			const lines = count ? led.lines.slice(r[0] - 1, r[1]) : [];
+			const data = lines.map((line) => QnxShell.encodeText(line) + '\x1e').join('');
+			const full = this.fs.lookup(name, this.cwd);
+			const shown = '[1]1:' + (full ? full.path : name.startsWith('/') ? name : (this.cwd.path === '/' ? '' : this.cwd.path) + '/' + name);
+			const ok = this.writeFile(name, data, { err: () => this.write(shown + ' : permission denied\n'), out: () => {} });
+			if (!ok) return this.ledError(8);
+			this.write(lines.length + '\n');
+			if (!led.file) led.file = name;
+			if (name === led.file && lines.length === count) led.modified = false;
+			return 'ok';
+		}
+		case 'r': {
+			const name = rest.trim() || led.file;
+			if (!name) return this.ledError(7);
+			return this.ledRead(name, given ? to : led.lines.length, false);
+		}
+		case 'e': {
+			const name = rest.trim();
+			if (!name) return this.ledError(7);
+			led.lines = [];
+			led.cur = 0;
+			led.file = name;
+			led.modified = false;
+			return this.ledRead(name, 0, true);
+		}
+		case 'f':
+			if (rest.trim()) led.file = rest.trim();
+			else if (led.file) this.write(led.file + '\n');
+			else return this.ledError(7);
+			return 'ok';
+		case 'q':
+			if (rest === 'q' || !led.modified) {
+				led.quit = true;
+				return 'quit';
+			}
+			if (rest) return this.ledError(2);
+			return this.ledError(4);
+		case 'o': {
+			const o = rest;
+			if (/^c1./.test(o)) led.prompt = o.slice(2);
+			else if (/^c2./.test(o)) led.inPrompt = o.slice(2);
+			else if (/^c3./.test(o)) led.nullChar = o.slice(2);
+			else if (o === 'd') led.dual = true;
+			else if (o === 'dr') led.dual = false;
+			else if (o === 'f') led.expand = true;
+			else if (o === 'fr') led.expand = false;
+			else if (/^p[0-9]+$/.test(o)) led.page = Number(o.slice(1));
+			else if (/^s[0-9]+$/.test(o)) led.autosave = Number(o.slice(1));
+			else if (o === 'v') led.verbose = true;
+			else if (o === 'vr') led.verbose = false;
+			else return this.ledError(11);
+			return 'ok';
+		}
+		default:
+			return this.ledError(2);
+		}
+	}
+
+	// ----- alive: which nodes are up, down or busy ------------------------
+	//
+	// The messages and the layout ("Node  Status", "%3d    " and UP, DOWN,
+	// BUSY or EXCLUDED) are from /cmds/alive and icon-emu (4.10.05). Each
+	// node keeps its own list; n= shows or changes another's, and a node
+	// that is not on the network shows only the heading. The lists start
+	// with this network's two nodes, 1 and 16, up and the others down, as
+	// the poller would find them (inferred: the emulator starts with all
+	// 255 up).
+	static aliveLists() {
+		if (!QnxShell.alive) {
+			QnxShell.alive = {};
+			for (const node of [1, 16]) {
+				QnxShell.alive[node] = Array.from({ length: 256 }, (_, i) => (i === 1 || i === 16 ? 'UP' : 'DOWN'));
+			}
+		}
+		return QnxShell.alive;
+	}
+
+	cmdAlive(args, io) {
+		const lists = QnxShell.aliveLists();
+		const here = 16;
+		let target = here;
+		const changes = [];      // [nids, status]
+		let poller = null;       // the local node's own status, for the poller
+		let kinds = new Set();
+		const parse = (text) => {
+			const nids = [];
+			for (const part of text.split(',')) {
+				const ends = part.split(':').map((t) => (/^[0-9]+$/.test(t) ? Number(t) : 0));
+				for (const n of ends) if (n < 1 || n > 255) return { error: `Invalid node number (${n})\n` };
+				const [a, b = a] = ends;
+				if (a > b) return { error: 'ALIVE: Bad range\n' };
+				for (let n = a; n <= b; n++) nids.push(n);
+			}
+			return { nids };
+		};
+		for (const a of args) {
+			let m;
+			if ((m = /^n=(.*)$/.exec(a))) {
+				target = /^[0-9]+$/.test(m[1]) ? Number(m[1]) : 0;
+				if (target < 1 || target > 255) return io.out('ALIVE: Invalid node number\n');
+				continue;
+			}
+			const word = /^\+([a-z_]+)$/.exec(a);
+			const status = word && ['busy', 'up', 'down', 'new_boot', 'newboot'].find((w) => w.startsWith(word[1]));
+			if (status) {
+				kinds.add('poller');
+				poller = { busy: 'BUSY', up: 'UP', down: 'DOWN', new_boot: 'UP', newboot: 'UP' }[status];
+				continue;
+			}
+			let text = a;
+			let mark = 'UP';
+			if ((m = /^([bea])=(.*)$/.exec(a))) {
+				text = m[2];
+				mark = { b: 'BUSY', e: 'EXCLUDED', a: 'UP' }[m[1]];
+				if (m[1] !== 'b') kinds.add('access');
+			} else if (a.startsWith('+')) {
+				text = a.slice(1);
+			} else if (a.startsWith('-')) {
+				text = a.slice(1);
+				mark = 'DOWN';
+			}
+			kinds.add('list');
+			const got = parse(text);
+			if (got.error) return io.out(got.error);
+			changes.push([got.nids, mark]);
+		}
+		if (kinds.has('poller') && kinds.has('list')) return io.out('ALIVE: Mixed argument types\n');
+		if (kinds.has('access') && target !== here) return io.out('ALIVE: cannot exclude or allow on another node\n');
+		const list = lists[target];
+		if (poller) {
+			// The poller tells every node (or n=, that node) about this one.
+			for (const node of Object.keys(lists)) {
+				if (target === here || Number(node) === target) lists[node][here] = poller;
+			}
+			return;
+		}
+		if (changes.length) {
+			if (list) for (const [nids, mark] of changes) for (const n of nids) list[n] = mark;
+			return;
+		}
+		io.out('Node  Status\n');
+		if (!list) return;
+		for (let n = 1; n <= 255; n++) io.out(`${pad(n, 3)}    ${list[n]}\n`);
+	}
+
+	// ----- ws: walk a directory, running a command on what it holds ------
+	//
+	// Built from its help page (/help/qnx/ws) and the text in /cmds/ws. Seen
+	// on 4.10.05: with no command it asks "Enter command line? ", and
+	// Control c leaves the prompt on the same line.
+
+	cmdWs(args, io) {
+		const use = () => io.out('use: ws [[directory] "command"] [options]*\n' +
+			'options: +abort +before +dir +error -modify +modify +query +relative -verbose\n' +
+			'         dc=del_char pc=path_char p=[^]pattern d=date l=levels t=time\n' +
+			'         g=group m=member\n' +
+			'         +locked (busy)  -locked (not busy)\n');
+		const o = { levels: 1, verbose: true, query: false, dirs: false, relative: false, before: false,
+			pc: '@', dc: '`', include: [], exclude: [], group: null, member: null, modified: null, date: null, time: null };
+		// Seen on 4.10.05: the first word is the command unless it is an
+		// option ("ws +zz" runs "+zz" on each file); with two, the first is
+		// the directory ("ws p=boot* "type @"" says "p=boot* : bad pathname").
+		const known = /^([+\-](a|b|d|e|l|m|q|r|v)[a-z]*|(p|l|pc|dc|g|m|d|t)=.*)$/;
+		const words = [];
+		let start = 0;
+		if (args.length >= 2 && !known.test(args[1])) {
+			words.push(args[0], args[1]);
+			start = 2;
+		} else if (args.length >= 1 && !known.test(args[0])) {
+			words.push(args[0]);
+			start = 1;
+		}
+		for (const a of args.slice(start)) {
+			const flag = /^([+\-])([a-z]+)$/.exec(a);
+			const eq = /^([a-z]+)=(.*)$/.exec(a);
+			if (flag) {
+				const [, sign, name] = flag;
+				const is = (word) => word.startsWith(name);
+				if (sign === '+' && is('abort')) o.abort = true;
+				else if (sign === '+' && is('before')) o.before = true;
+				else if (sign === '+' && is('directory')) o.dirs = true;
+				else if (sign === '+' && is('error')) o.error = true;
+				else if (is('locked')) o.locked = sign === '+';
+				else if (is('modified')) o.modified = sign === '+';
+				else if (sign === '+' && is('query')) o.query = true;
+				else if (sign === '+' && is('relative')) o.relative = true;
+				else if (sign === '-' && is('verbose')) o.verbose = false;
+				else return use();
+			} else if (eq) {
+				const [, key, value] = eq;
+				if (key === 'p') (value.startsWith('^') ? o.exclude : o.include).push(this.globToRegExp(value.replace(/^\^/, '')));
+				else if (key === 'l') o.levels = Math.max(1, Number(value) || 1);
+				else if (key === 'pc') o.pc = value[0] || '@';
+				else if (key === 'dc') o.dc = value[0] || '`';
+				else if (key === 'g' || key === 'm') {
+					const n = Number(value);
+					if (n > 255) return io.out(key === 'g' ? 'WS: group greater than 255.\n' : 'WS: member greater than 255.\n');
+					o[key === 'g' ? 'group' : 'member'] = n;
+				} else if (key === 'd') o.date = value;
+				else if (key === 't') o.time = value;
+				else if (key === 'n') continue;
+				else return use();
+			} else {
+				words.push(a);
+			}
+		}
+		if (words.length > 2) return use();
+		let dir = this.cwd;
+		let dirName = null;
+		let command = null;
+		if (words.length === 2) {
+			dirName = words[0];
+			command = words[1];
+		} else if (words.length === 1) {
+			command = words[0];
+		}
+		if (dirName !== null) {
+			dir = this.fs.lookup(dirName, this.cwd);
+			if (!dir || !dir.isDir) {
+				// "/zz: Unable to open" for a directory not found, but
+				// "+q : bad pathname" and "p=boot* : bad pathname" for an
+				// option taken as one (seen on 4.10.05).
+				this.write(known.test(dirName)
+					? dirName + ' : bad pathname\nContinue? ' : dirName + ': Unable to open\nContinue? ');
+				this.onKey = (key) => {
+					this.write(key.length === 1 ? key + '\n' : '\n');
+					return true;
+				};
+				// Control c: back to the prompt (seen on 4.10.05).
+				this.onKey.ctrlC = () => { this.write('\n'); return true; };
+				this.onKey.enter = true;
+				this.mode = 'key';
+				this.render();
+				return;
+			}
+		}
+		// Since when (d=dd-mm-yy, t=hh:mm:ss): null for any date.
+		let since = null;
+		if (o.date !== null || o.time !== null) {
+			const now = QnxFileSystem.now(this.clockOffset);
+			const d = (o.date || '').split('-').map(Number);
+			const t = (o.time || '0:0:0').split(':').map(Number);
+			const y = d[2] ? (d[2] < 100 ? 1900 + d[2] : d[2]) : o.date === '' ? now.y : 1980;
+			since = [y, d[1] || (o.date === '' ? now.mo : 1), d[0] || (o.date === '' ? now.d : 1), t[0] || 0, t[1] || 0, t[2] || 0];
+		}
+		const stamp = (date) => (date ? [date.y, date.mo, date.d, date.h, date.mi, date.s] : [1980, 1, 1, 0, 0, 0]);
+		const later = (a, b) => {
+			for (let i = 0; i < 6; i++) if (a[i] !== b[i]) return a[i] > b[i];
+			return true;
+		};
+		const selected = (node) => {
+			if (node.isDir !== o.dirs) return false;
+			if (o.include.length && !o.include.some((re) => re.test(node.name))) return false;
+			if (o.exclude.some((re) => re.test(node.name))) return false;
+			if (o.group !== null && node.group !== o.group) return false;
+			if (o.member !== null && node.member !== o.member) return false;
+			if (o.locked === true) return false;           // nothing is busy here
+			if (o.modified !== null && !!node.houseNew !== o.modified) return false;
+			if (since && later(stamp(node.date), since) === o.before) return false;
+			return true;
+		};
+		// The walk: what is selected in each directory, then (to l= levels)
+		// what is under its subdirectories, in directory order.
+		const base = dirName === null ? '' : dirName.replace(/\/$/, '');
+		const found = [];
+		const walk = (node, prefix, level) => {
+			for (const child of node.children) {
+				const name = prefix === '' ? child.name : prefix + '/' + child.name;
+				if (selected(child)) found.push({ node: child, name, dir: node });
+				if (child.isDir && level < o.levels) walk(child, name, level + 1);
+			}
+		};
+		walk(dir, base, 1);
+
+		const runOn = (line, done) => {
+			const items = found.slice();
+			const home = this.cwd;
+			const next = () => {
+				this.cwd = home;
+				if (!items.length) return done();
+				const item = items.shift();
+				const path = o.relative ? item.node.name : item.name;
+				const asks = [];
+				// Expand: pc is the path, pc pc the name, pc? a typed string;
+				// dc takes away the character before it.
+				let out = '';
+				for (let i = 0; i < line.length; i++) {
+					const ch = line[i];
+					if (ch === o.pc && line[i + 1] === '?') {
+						asks.push(out.length);
+						i++;
+					} else if (ch === o.pc && line[i + 1] === o.pc) {
+						out += item.node.name;
+						i++;
+					} else if (ch === o.pc) {
+						out += path;
+					} else if (ch === o.dc) {
+						out = out.slice(0, -1);
+					} else {
+						out += ch;
+					}
+				}
+				const fill = (text, k) => {
+					if (k >= asks.length) return go(text);
+					const nth = k + 1;
+					const suffix = nth % 10 === 1 && nth !== 11 ? 'st' : nth % 10 === 2 && nth !== 12 ? 'nd'
+						: nth % 10 === 3 && nth !== 13 ? 'rd' : 'th';
+					// The line as written, then what @ is (seen on 4.10.05; the
+					// "under" line, from /cmds/ws, is taken to be for +relative).
+					if (k === 0) {
+						this.write('\nWS: ' + line + '\n');
+						this.write(`${o.pc} will be replaced with file ${path}\n`);
+						if (o.relative) this.write(`  under ${item.dir.path}\n`);
+					}
+					this.write(`Enter string for ${nth}${suffix} ${o.pc}? `);
+					this.ask((typed) => {
+						const shift = typed.length;
+						const at = asks[k];
+						for (let j = k + 1; j < asks.length; j++) asks[j] += shift;
+						fill(text.slice(0, at) + typed + text.slice(at), k + 1);
+					});
+				};
+				// Each command after a blank line and "WS: " and the command
+				// (seen on 4.10.05). +query asks for one key: y runs it.
+				const go = (text) => {
+					if (o.verbose || o.query) this.write('\nWS: ' + (o.verbose ? text : path) + '\n');
+					if (o.query) {
+						this.write('Execute? ');
+						this.onKey = (key) => {
+							this.write(key === 'y' ? 'y\n' : key === 'Enter' ? '\n' : key + '\n');
+							this.onKey = null;
+							this.mode = 'busy';
+							if (key === 'y') run(text, after);
+							else after();
+							return 'handled';
+						};
+						// Control c at "Execute?" skips to the next one (seen on 4.10.05).
+						this.onKey.ctrlC = () => {
+							this.write('\n');
+							this.onKey = null;
+							this.mode = 'busy';
+							after();
+							return 'handled';
+						};
+						this.onKey.enter = true;
+						this.mode = 'key';
+						this.render();
+						return;
+					}
+					run(text, after);
+				};
+				const after = () => {
+					this.mode = 'busy';
+					next();
+				};
+				const run = (text, then) => {
+					if (o.relative) this.cwd = item.dir;
+					this.mode = 'busy';
+					this.status = 0;
+					if (text.trim()) this.execute(text);
+					this.mode = 'busy';
+					if (this.status && (o.error || o.abort)) {
+						if (o.abort) return done();
+						// +error: the command again, and a key to go on.
+						this.write('\nWS: ' + text + '\nReturned error status. Continue? ');
+						this.onKey = (key) => {
+							this.write(key.length === 1 ? key + '\n' : '\n');
+							this.onKey = null;
+							this.mode = 'busy';
+							if (key === 'y') then();
+							else done();
+							return 'handled';
+						};
+						// Control c: back to the prompt (seen on 4.10.05).
+						this.onKey.ctrlC = () => {
+							this.write('\n');
+							this.onKey = null;
+							this.mode = 'busy';
+							done();
+							return 'handled';
+						};
+						this.onKey.enter = true;
+						this.mode = 'key';
+						this.render();
+						return;
+					}
+					then();
+				};
+				fill(out, 0);
+			};
+			next();
+		};
+
+		if (command !== null && command.trim() !== '') {
+			runOn(command, () => { this.mode = 'busy'; });
+			return;
+		}
+		// No command: one is asked for, again and again, until Control d.
+		const prompt = () => {
+			this.write('Enter command line? ');
+			this.ask((line, eof) => {
+				// Control d: the shell's prompt on the same line (seen on 4.10.05).
+				if (eof && line === '') {
+					this.mode = 'busy';
+					return;
+				}
+				runOn(line, prompt);
+			});
+		};
+		if (io.stdin !== null && io.stdin !== undefined) {
+			// Lines piped or redirected in: each is run in turn.
+			const lines = this.records(io.stdin);
+			const step = () => {
+				if (!lines.length) {
+					this.mode = 'busy';
+					return;
+				}
+				this.write('Enter command line? ' + lines[0] + '\n');
+				runOn(lines.shift(), step);
+			};
+			step();
+			return;
+		}
+		prompt();
 	}
 
 	// A program that waits for typed input and shows nothing; Control c
@@ -2224,7 +3194,18 @@ class QnxShell extends Program {
 	cmdHiRes(args, io) {
 		if (args.length > 0) return io.out('use: hi_res\n');
 		QnxShell.colours = [1, (QnxShell.colours || [5, 16])[1]];
+		if (QnxShell.columns === 40) this.clearGrid();
+		QnxShell.columns = 80;
 		this.render();
+	}
+
+	// lo_res: gtask in 40-column mode, on a cleared black screen (seen on
+	// 4.10.05). The double-width letters are the disk's standard.dbl font.
+	cmdLoRes(args, io) {
+		if (args.length > 0) return io.out('use: lo_res\n');
+		QnxShell.colours = [1, (QnxShell.colours || [5, 16])[1]];
+		QnxShell.columns = 40;
+		this.clearGrid();
 	}
 
 	cmdNvConfig() {
@@ -2358,8 +3339,10 @@ class QnxShell extends Program {
 		const s = QnxShell.services();
 		if (s.gtask) return io.out('gtask is already started (i.e. the gtask port is taken).\n');
 		s.gtask = true;
-		// Starting it again clears the screen to black (seen on 4.10.05).
+		// Starting it again clears the screen to black (seen on 4.10.05), in
+		// 80 columns (inferred).
 		QnxShell.colours = [1, (QnxShell.colours || [5, 16])[1]];
+		QnxShell.columns = 80;
 		this.clearGrid();
 	}
 
@@ -2422,18 +3405,54 @@ class QnxShell extends Program {
 	// (which then can't be saved); a missing c= file stops it first; the
 	// screen is cleared on the way back. From the editor's own QNX, the
 	// editor is already running.
+	//
+	// edite is the same editor in French (Version 3.02, Avril 1990): its
+	// menus, boxes, counter and messages are taken from the program itself
+	// (/util/edite); how they are laid out on the screen is inferred from edit.
 	cmdEdit(args, io) {
 		if (typeof window.HouseProgram !== 'function' || typeof window.HouseEditor !== 'function') {
 			return io.out('Not available\n');
 		}
-		if (this.options.editor) return io.out('A window manager is already running\n');
+		const french = this.commandName === 'edite';
+		if (this.options.editor) {
+			return io.out(french ? 'un programme de gestion de fenêtres est déjà en train de s\'exécuter\n'
+				: 'A window manager is already running\n');
+		}
 		const config = args.find((a) => a.startsWith('c='));
 		if (config) {
 			const node = this.fs.lookup(config.slice(2), this.cwd);
-			if (!node || node.isDir) return io.out(`\n ${config.slice(2)} : Unable to match edit configuration file\n`);
+			if (!node || node.isDir) {
+				return io.out(french ? `\n ${config.slice(2)} : fichier de configuration introuvable\n`
+					: `\n ${config.slice(2)} : Unable to match edit configuration file\n`);
+			}
 		}
 		const names = args.filter((a) => !a.startsWith('c='));
-		this.runHouse({ edit: names[0] || '' });
+		if (french && names.length > 1) return io.out('Usage : edite [nom_du_calepin] [c=fichier_de_configuration]\n');
+		this.runHouse({ edit: names[0] || '', french });
+	}
+
+	// font_ed (programs/font-ed.js). It stops the QNX console while it runs
+	// and starts it again after (qnx_tty_stop and qnx_tty_start, in
+	// /util/font_ed): the screen is clear on the way back (seen on 4.10.05).
+	cmdFontEd(args, io) {
+		if (args.length) return io.out('Usage: font_ed\n');
+		if (typeof window.FontEditorProgram !== 'function') return io.out('Not available\n');
+		const manager = this.simulator.programManager;
+		const shell = this;
+		this.stop();
+		this.mode = 'house';
+		const editor = new window.FontEditorProgram(this.simulator, {
+			fs: this.fs, cwd: this.cwd, shell,
+			onExit: () => {
+				editor.stop();
+				manager.currentProgram = shell;
+				shell.alive = true;
+				shell.clearGrid();
+				shell.showPrompt();
+			}
+		});
+		manager.currentProgram = editor;
+		editor.start();
 	}
 
 	runHouse(options) {

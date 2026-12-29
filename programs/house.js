@@ -1039,6 +1039,7 @@ class HouseProgram extends Program {
 				cwd: this.cwd.path,
 				banner: true,
 				editor: !!this.editor,
+				french: !!(this.editor && this.editor.french),
 				onExit: () => {
 					manager.currentProgram = this;
 					// The shell may have changed this room or removed it.

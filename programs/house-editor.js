@@ -42,6 +42,41 @@ const EDITOR_JAR = ['do nothing', 'centre', 'underline', 'remove underline', 'ju
 const EDITOR_JAR_HELP = ['jar.do.nothing', 'jar.centre', 'jar.underline', 'jar.rem.line', 'jar.justify', 'jar.left.justify',
 	'jar.right.just', 'jar.justify.off', 'jar.margins.tabs'];
 
+// edite, the French editor: its words, from /util/edite (Version 3.02,
+// Avril 1990), by the English ones they stand for. The messages are in the
+// same order in both programs, so they take the same numbers.
+const EDITOR_FRENCH = {
+	'do nothing': 'ne rien faire', 'full editor': 'éditeur complet', browse: 'feuilleter',
+	'read notebook': 'lire un calepin', 'new font': 'nouveau jeu de caractères',
+	'edit new notebook': 'éditer un nouveau calepin', qnx: 'qnx', 'exit editor': 'quitter l\'éditeur',
+	centre: 'centrer', underline: 'souligner', 'remove underline': 'supprimer le soulignement', justify: 'cadrer',
+	'left justify': 'cadrer à gauche', 'right justify': 'cadrer à droite', 'justify off': 'supprimer le cadrage',
+	'margins and tabs': 'marges et tabulation'
+};
+const EDITOR_FRENCH_TITLES = {
+	name: 'nom du calepin', read: 'nom du calepin à insérer', font: 'nom du jeu de caractères', new: 'nom du calepin',
+	line: 'numéro de ligne', repeat: 'combien de fois ?', find: 'rechercher: ', replace: 'remplacer par: ',
+	findAll: 'rechercher: ', replaceAll: 'remplacer par: ', ruler: 'marges et taquets'
+};
+const EDITOR_FRENCH_MSG = {
+	1: 'votre ligne est trop longue', 2: 'le calepin est plein - il n\'y a plus d\'espace disponible',
+	3: 'le calepin est trop plein pour être entièrement contenu dans l\'éditeur',
+	4: 'aucun texte n\'est sélectionné dans le brouillon', 5: 'aucun texte n\'a été sélectionné',
+	6: 'il n\'y a pas de texte à sauvegarder', 7: 'le calepin n\'a pas de nom',
+	8: 'il est impossible de sauvegarder votre calepin', 9: 'il n\'y a pas assez d\'espace pour sauvegarder votre calepin',
+	10: 'la fenêtre est trop petite pour afficher le menu', 11: 'veuillez specifier les marges', 12: 'introuvable',
+	13: 'le nombre de demandes d\'insertion de texte est invalide', 14: 'vous n\'avez pas sauvegardé votre calepin',
+	15: 'marges ou taquets : le format est invalide', 16: 'il y a trop de taquets',
+	17: 'les marges ne sont pas assez distantes l\'une de l\'autre', 18: 'il n\'y a pas assez d\'espace pour cadrer le texte',
+	19: 'le jeu de caractères demandé est introuvable', 20: 'il n\'y a pas assez d\'espace pour le nouveau jeu de caractères',
+	21: 'le jeu de caractères demandé est invalide', 22: 'le numéro de ligne demandé n\'existe pas',
+	23: 'il est impossible de marquer le changement de page', 24: 'le texte à rechercher n\'a pas été spécifié',
+	25: 'certaines lignes ont dû être séparées', 26: 'le nom du calepin est trop long',
+	27: 'le nom du calepin contient des caractères invalides', 28: 'il est impossible de fournir la documentation demandée',
+	29: 'la mémoire est insuffisante pour fournir de la documentation',
+	kl: 'il est impossible de sauvegarder votre calepin'
+};
+
 // The editor's messages, by the number of their help screen.
 const EDITOR_MSG = {
 	1: 'your line is too long', 4: 'no text is selected in the clipboard', 5: 'no text has been selected',
@@ -83,6 +118,10 @@ const EDITOR_FONTS = {
 // Text
 // ---------------------------------------------------------------------------
 
+// Signs that are 0x19 and one more byte, seen on 4.10.05 (typed with the
+// ICON's own keys in edite): ß, » and «.
+const EDITOR_SIGNS = { '{': 'ß', ';': '»', '+': '«' };
+
 const EditorText = {
 	line(t = '', u = null) {
 		return { t, u: u === null ? '0'.repeat(t.length) : u };
@@ -107,7 +146,9 @@ const EditorText = {
 				continue;
 			}
 			let char = data[i];
-			if (c === 0x19 && accents[data[i + 1]] && i + 2 < data.length) {
+			if (c === 0x19 && EDITOR_SIGNS[data[i + 1]]) {
+				char = EDITOR_SIGNS[data[++i]];
+			} else if (c === 0x19 && accents[data[i + 1]] && i + 2 < data.length) {
 				char = (data[i + 2] + accents[data[i + 1]]).normalize('NFC');
 				i += 2;
 			} else if (c >= 0x80 && typeof CP437_TO_UNICODE !== 'undefined') {
@@ -142,6 +183,13 @@ const EditorText = {
 		if (char.charCodeAt(0) < 0x80) return char;
 		const composed = typeof ICON_COMPOSED_INDEX !== 'undefined' && ICON_COMPOSED_INDEX[char];
 		if (composed) return '\x19' + composed.accent + composed.base;
+		const sign = Object.keys(EDITOR_SIGNS).find((k) => EDITOR_SIGNS[k] === char);
+		if (sign) return '\x19' + sign;
+		// Any other accented letter the font draws: the same three bytes
+		// (inferred, see icon-accents.js).
+		const parts = char.normalize('NFD');
+		const accent = { '\u0300': 'A', '\u0301': 'B', '\u0302': 'C', '\u0303': 'D', '\u0308': 'H', '\u0327': 'K' }[parts[1]];
+		if (parts.length === 2 && accent && /[A-Za-z]/.test(parts[0])) return '\x19' + accent + parts[0];
 		const code = typeof CP437_TO_UNICODE !== 'undefined' ? CP437_TO_UNICODE.indexOf(char.charCodeAt(0)) : -1;
 		return code >= 0x80 ? String.fromCharCode(code) : '?';
 	},
@@ -284,7 +332,9 @@ class HouseEditor {
 		this.room = house.cwd;
 		this.onExit = onExit;
 		this.note = new EditorDoc(node.name, EditorText.parse(node.data || ''));
-		this.clip = new EditorDoc('clip_board');
+		// edite: the same editor, in French (see EDITOR_FRENCH).
+		this.french = !!(house.options && house.options.french);
+		this.clip = new EditorDoc(this.french ? 'brouillon' : 'clip_board');
 		this.doc = this.note;
 		this.browse = false;
 		this.mode = 'edit';         // edit, menu, box, error, help
@@ -295,6 +345,9 @@ class HouseEditor {
 		this.margins = { left: 1, right: 76 };   // as shipped in /config/edit.config
 		this.tabs = Array.from({ length: 19 }, (_, i) => 5 + i * 4);
 		this.ownFont = HouseProgram.boldFont ? new Map([...HouseProgram.boldFont, ...Object.entries(EDITOR_GLYPHS)]) : null;
+		// The apostrophe is the standard font's, not the bold one's, in
+		// both edit and edite (seen on 4.10.05).
+		if (this.ownFont) this.ownFont.set("'", [0, 0x18, 0x18, 0x10, 0x20, 0, 0, 0, 0, 0]);
 		this.font = this.ownFont;   // or the one from "new font"
 		this.hold = null;           // what ACTION is held on: icon, text, scroll
 		this.roll = { x: 0, y: 0 };
@@ -1055,8 +1108,15 @@ class HouseEditor {
 	// ----- Menus -----------------------------------------------------------------
 
 	openMenu(icon, lines, help, y) {
+		// edite's words are longer: its menu is widened to fit them (inferred).
+		// edite's menus are wider, 224 pixels, and placed by the pointer:
+		// their left edge 120 pixels left of its cell (seen on 4.10.05).
+		const shown = this.french ? lines.map((line) => EDITOR_FRENCH[line] || line) : lines;
+		const cells = this.french ? 26 : 19;
+		const w = cells * 8 + 16;
+		const x = this.french ? Math.max(0, Math.min(640 - w, (this.x & ~7) - 120)) : Math.min(392, icon.x - 72);
 		const menu = {
-			lines, help, x: Math.min(392, icon.x - 72), y, w: 168, h: lines.length * 10 + 8, line: 0,
+			lines, shown, cells, help, x, y, w, h: lines.length * 10 + 8, line: 0,
 			px: this.x, py: this.y, moved: false, sticky: false, fromDrawnKey: !!this.house.pressFromDrawnKey
 		};
 		this.menu = menu;
@@ -1065,7 +1125,7 @@ class HouseEditor {
 		// is not drawn (confirmed). With the mouse the pointer cannot be put on the
 		// first line, so it takes hold of the menu once it has moved a little.
 		menu.mouse = !!this.sim.screenActionPress;
-		if (!menu.mouse) this.setPointer(menu.x + 84, menu.y + 4);
+		if (!menu.mouse) this.setPointer(menu.x + w / 2, menu.y + 4);
 		this.redraw();
 	}
 
@@ -1152,7 +1212,7 @@ class HouseEditor {
 			line: 'text line number', repeat: 'repeat number', find: 'search for: ', replace: 'replace with: ',
 			findAll: 'search for: ', replaceAll: 'replace with: ', ruler: 'margins and tabs'
 		};
-		const box = { kind, title: titles[kind], text: '', px: this.x, py: this.y, at: 0, w: kind === 'repeat' ? 242 : 402, h: 22 };
+		const box = { kind, title: (this.french ? EDITOR_FRENCH_TITLES : titles)[kind], text: '', px: this.x, py: this.y, at: 0, w: kind === 'repeat' ? 242 : 402, h: 22 };
 		box.y = kind === 'name' ? 11 : 208;
 		box.x = (this.x & ~7) - 1;
 		if (kind === 'read' || kind === 'font' || kind === 'new') {
@@ -1445,6 +1505,15 @@ class HouseEditor {
 
 	// HELP: about what the pointer is on, the menu line, or the message showing.
 	openHelp() {
+		// edite has no help screens: it says so on the message line (seen on
+		// 4.10.05).
+		if (this.french) {
+			if (this.mode === 'edit' || this.mode === 'menu') {
+				this.menu = null;
+				this.error(28);
+			}
+			return;
+		}
 		let topic = null;
 		if (this.mode === 'error') {
 			topic = String(this.errorNumber);
@@ -1725,7 +1794,7 @@ class HouseEditor {
 			house.rect(0, 219, 640, 21, HOUSE_BG);
 			house.rect(0, 219, 640, 1, HOUSE_FG);
 			house.rect(0, 225, 640, 10, HOUSE_FG);
-			this.write(EDITOR_MSG[this.errorNumber], 0, 225, HOUSE_BG);
+			this.write((this.french ? EDITOR_FRENCH_MSG : EDITOR_MSG)[this.errorNumber], 0, 225, HOUSE_BG);
 		} else if (!this.browse) {
 			house.rect(0, 219, 640, 1, HOUSE_FG);
 			this.renderCounter();
@@ -1779,16 +1848,21 @@ class HouseEditor {
 		if (this.mode === 'edit' || !this.counted) this.counted = this.place();
 		const { l, c } = this.counted;
 		const number = (n) => String(n).padStart(5);
+		if (this.french) {
+			// 'ligne   13  col   38  taille    3' at x 360 (seen on 4.10.05).
+			this.write('ligne' + number(l + 1) + '  col' + number(c + 1) + '  taille' + number(this.doc.lines.length), 360, 225);
+			return;
+		}
 		this.write('line' + number(l + 1) + '  col' + number(c + 1) + '  size' + number(this.doc.lines.length), 368, 225);
 	}
 
 	renderMenu() {
 		const m = this.menu;
 		this.outline(m.x, m.y, m.w, m.h);
-		m.lines.forEach((text, i) => {
+		m.shown.forEach((text, i) => {
 			const y = m.y + 4 + i * 10;
-			const x = m.x + 8 + Math.floor((19 - text.length) / 2) * 8;
-			if (i === m.line) this.house.rect(m.x + 8, y, 152, 10, HOUSE_FG);
+			const x = m.x + 8 + Math.floor((m.cells - text.length) / 2) * 8;
+			if (i === m.line) this.house.rect(m.x + 8, y, m.w - 16, 10, HOUSE_FG);
 			this.write(text, x, y, i === m.line ? HOUSE_BG : HOUSE_FG);
 		});
 	}
