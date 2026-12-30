@@ -144,6 +144,7 @@ class HouseFileStore {
 			if (!item.d && typeof item.t === 'string') {
 				fs.setData(node, item.t, node.date);
 				node.partial = !!item.x;
+				if (node.partial && item.s) node.size = item.s;
 			}
 		}
 	}
@@ -170,7 +171,9 @@ class HouseFileStore {
 					nodes.push({
 						p: child.path, d: child.isDir ? 1 : 0, m: child.date,
 						t: child.isDir ? null : (child.data === null ? '' : child.data),
-						x: child.partial ? 1 : 0
+						x: child.partial ? 1 : 0,
+						// A partly known file keeps its whole size.
+						s: child.partial ? child.size : undefined
 					});
 				}
 				if (child.isDir) walk(child);

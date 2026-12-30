@@ -1012,6 +1012,8 @@ class QnxShell extends Program {
 			kill_vcs: { run: QnxShell.prototype.cmdKillVcs },
 			led: { run: QnxShell.prototype.cmdLed },
 			font_ed: { run: QnxShell.prototype.cmdFontEd },
+			ied: { run: QnxShell.prototype.cmdIed },
+			install_dos_pgm: { run: QnxShell.prototype.cmdInstallDos },
 			alive: { run: QnxShell.prototype.cmdAlive },
 			ws: { run: QnxShell.prototype.cmdWs },
 			list: { run: QnxShell.prototype.cmdRecorded },
@@ -3436,18 +3438,41 @@ class QnxShell extends Program {
 	// /util/font_ed): the screen is clear on the way back (seen on 4.10.05).
 	cmdFontEd(args, io) {
 		if (args.length) return io.out('Usage: font_ed\n');
-		if (typeof window.FontEditorProgram !== 'function') return io.out('Not available\n');
+		this.runEditor('FontEditorProgram', io);
+	}
+
+	// ied takes no arguments and ignores any (seen on 4.10.05: "ied x"
+	// starts it as "ied" does).
+	cmdIed(args, io) {
+		this.runEditor('IconEditorProgram', io);
+	}
+
+	// install_dos_pgm takes no arguments; with any it gives its name and
+	// syntax (seen on 4.10.05).
+	cmdInstallDos(args, io) {
+		if (args.length) {
+			return io.out('INSTALL_DOS_PGM [1.2] - Install MS-DOS application(s) on ICON Series Network.\nSyntax:  install_dos_pgm\n');
+		}
+		this.runEditor('InstallDosProgram', io);
+	}
+
+	// font_ed, ied and install_dos_pgm: full-screen programs of their own; the screen is
+	// cleared and the prompt shown when they end.
+	runEditor(className, io) {
+		const Editor = window[className];
+		if (typeof Editor !== 'function') return io.out('Not available\n');
 		const manager = this.simulator.programManager;
 		const shell = this;
 		this.stop();
 		this.mode = 'house';
-		const editor = new window.FontEditorProgram(this.simulator, {
+		const editor = new Editor(this.simulator, {
 			fs: this.fs, cwd: this.cwd, shell,
-			onExit: () => {
+			onExit: (text) => {
 				editor.stop();
 				manager.currentProgram = shell;
 				shell.alive = true;
 				shell.clearGrid();
+				if (text) shell.write(text);
 				shell.showPrompt();
 			}
 		});

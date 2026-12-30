@@ -167,11 +167,59 @@ pages and programs.
   the FILE items do is inferred from the program's text. Fonts are read
   from the server's copies of the disk's fonts, or from a file it wrote.
 
+### `ied` and `install_dos_pgm`
+
+Both were recorded in icon-emu (4.10.05) as well as read from their
+programs, help pages and data files.
+
+- **`ied`** (`programs/ied.js`), the icon editor, matches the recorded
+  screens pixel for pixel: the three views of the icon, the 40 by 20 grid
+  with its active point, the ERASE and FILL boxes and the GEN, FILE and
+  ALTER menus. It reads and writes 148-byte icon files (a 48-byte header
+  with the active point, then 20 rows of 5 bytes, the bottom row first).
+  It takes no arguments and ignores any, as recorded. Control c at a file
+  name leaves at once; the real program leaves the picture on the screen,
+  here the screen is cleared. Reading a file that is not an icon (a
+  directory, or a text file) shows its bytes as a picture on the real
+  system; here a directory gives a blank icon, and after a text file the
+  active point's lines are not drawn where the real program draws them.
+- **`install_dos_pgm`** (`programs/install-dos.js`) matches the recorded
+  screens apart from a few pixels of the pointer's black edge: the
+  work-disk questions, the main screen with its application and fileserver
+  lists, the node and drive boxes and their messages, the help windows
+  (the disk's `/help/install_dos_pgm` files, with their bold, underlined
+  and paged text), Reset, Quit and the pages Perform goes through: the
+  workstation types an application supports, the printer, the CD-ROM nodes
+  and the licence where its `/dos/install` file asks for them, and the
+  summary. Choosing `Other` only selects it; Perform then warns about
+  CD-ROMs, shows its form, and goes on to the workstation types, as
+  recorded. The pointer stays inside the box of the page it is on. Bold text is the standard font drawn
+  twice a pixel apart, as on the screen. A new work-disk size changes the
+  size of `/dos/work.ph`. With an argument it prints its name and syntax,
+  as recorded.
+- Both programs draw in the shell's colours (those `set_colour` sets, white
+  on dark blue at first), as the real ones do.
+- Perform on the summary page does what was recorded on this disk: the
+  screen clears to `Installing ...`, the pointer becomes a watch, and after
+  about 40 seconds `Unable to start Qdos.` and `Unable to install <name>`
+  are shown; the background then stays black until the program ends, and
+  the main screen comes back with the choices kept. (Recorded with a listed
+  application; with `Other` the same is assumed.) The program's text also
+  has a DFS warning and requests for the diskettes or the CD-ROM, for a
+  network where Qdos starts; that path is inferred and not simulated.
+  Only node 1 exists here: it is the fileserver, with
+  hard disk 1 and diskette drive 2; another node number gives the recorded
+  message for a node without that equipment. The titles of the CD-ROM and
+  licence entry boxes are inferred. The help window's three pictures are
+  inside the program; a copy of them is served with House's icons
+  (`icons/install_dos_pgm.icons`), and the disk's own arrows and door are
+  used without it.
+
 **Simplified or not simulated:**
 - Programs on the disk that are not simulated answer `Not available` (a real
   shell message, used here for a different reason): `talk`, and the
-  full-screen programs `configure`, `install_software`, `install_dos_pgm`,
-  `ied`, `wedit`, `pascal` and `pascal_m`.
+  full-screen programs `configure`, `install_software`, `wedit`, `pascal`
+  and `pascal_m`.
 - The text console is the simulator's 24 lines of 80 (or 40) columns in the
   ICON's `standard` font. The real console draws the ROM's 8×10 font on 26 rows.
 - The colours start as the ROM default palette (F4F4) on both machines;
@@ -183,6 +231,7 @@ pages and programs.
   visitor's browser (localStorage), together with House's changes, and come
   back on the next visit, whether made at the prompt, in `edit` or in House.
   Permissions and attributes set with `chattr` are not kept.
+  A file of which only the start is known keeps its whole size.
 - Binary files: only their first 1,024 bytes are kept, so `cat` and `dump` of
   a program show its start only.
 - Only node 1, drive 1 exists: `[1]1:/path` and `1:/path` work, other nodes and
