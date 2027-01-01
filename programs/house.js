@@ -145,6 +145,8 @@ class HouseFileStore {
 				fs.setData(node, item.t, node.date);
 				node.partial = !!item.x;
 				if (node.partial && item.s) node.size = item.s;
+				// Saves made before the count was kept: a header block and the data.
+				if (node.partial && item.s) node.blocks = item.b || Math.ceil(item.s / 512) + 1;
 			}
 		}
 	}
@@ -173,7 +175,8 @@ class HouseFileStore {
 						t: child.isDir ? null : (child.data === null ? '' : child.data),
 						x: child.partial ? 1 : 0,
 						// A partly known file keeps its whole size.
-						s: child.partial ? child.size : undefined
+						s: child.partial ? child.size : undefined,
+						b: child.partial ? child.blocks : undefined
 					});
 				}
 				if (child.isDir) walk(child);

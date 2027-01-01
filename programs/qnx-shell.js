@@ -119,13 +119,18 @@ class QnxFileSystem {
 			node.groupPerms = gp;
 			node.otherPerms = op;
 			node.date = QnxFileSystem.parseDate(date);
-			if (path in text) {
+			if (type === 'd') {
+				// A directory's own bytes on the disk, for programs that read
+				// one as a file (ied).
+				if (path in head) node.raw = atob(head[path]);
+			} else if (path in text) {
 				node.data = text[path];
 			} else if (path in head) {
 				node.data = atob(head[path]);
 				node.partial = node.data.length < size;
 			}
 		}
+		if ('/' in head) fs.root.raw = atob(head['/']);   // the root's own bytes, likewise
 		fs.baseFree = json.free ?? null;
 		return fs;
 	}
@@ -291,6 +296,22 @@ class QnxFileSystem {
 // The shell
 // ---------------------------------------------------------------------------
 
+// Letters with tails have shapes of their own in help, on its 9-row lines
+// (measured on 4.10.05).
+const QNX_HELP_GLYPHS = {
+	p: ['........', '........', '..#.##..', '..##..#.', '..##..#.', '..#.##..', '..#.....', '..#.....', '........'],
+	q: ['........', '........', '...##.#.', '..#..##.', '..#..##.', '...##.#.', '......#.', '......#.', '........'],
+	g: ['........', '........', '...##.#.', '..#..##.', '..#..##.', '...##.#.', '......#.', '..####..', '........'],
+	y: ['........', '........', '..#...#.', '..#...#.', '..#...#.', '...####.', '......#.', '..####..', '........'],
+	j: ['......#.', '........', '......#.', '......#.', '......#.', '......#.', '..#...#.', '...###..', '........'],
+	',': ['........', '........', '........', '........', '........', '...##...', '...##...', '..##....', '........'],
+	';': ['........', '........', '...##...', '...##...', '........', '...##...', '...##...', '..##....', '........'],
+	_: ['........', '........', '........', '........', '........', '........', '........', '........', '########'],
+	'"': ['..#..#..', '..#..#..', '..#..#..', '........', '........', '........', '........', '........', '........'],
+	'!': ['....#...', '...###..', '...###..', '....#...', '....#...', '........', '....#...', '........', '........'],
+	'`': ['.....##.', '.....##.', '.....#..', '......#.', '........', '........', '........', '........', '........']
+};
+
 class QnxShell extends Program {
 	static get menuTitle() {
 		return 'QNX';
@@ -445,6 +466,7 @@ class QnxShell extends Program {
 
 	render() {
 		if (!this.alive) return;
+		if (this.helpPages && (this.mode === 'help' || this.mode === 'helpTopic')) return this.renderHelp();
 		const ctx = this.ctx;
 		const h = TEXT_CELL_HEIGHT;
 		ctx.fillStyle = this.background;
@@ -580,17 +602,19 @@ class QnxShell extends Program {
 				if (how === 'newline') this.write('\n');
 				this.showPrompt();
 			} else if (letter === 'c') {
-				// Break: abandon the line (inferred).
-				this.write('\n');
-				if (this.mode === 'helpTopic') this.endHelp();
-				else this.showPrompt();
+				// Break: abandon the line (inferred). Help's topic prompt
+				// ignores it and keeps what is typed (as recorded).
+				if (this.mode !== 'helpTopic') {
+					this.write('\n');
+					this.showPrompt();
+				}
 			}
 			return;
 		}
 		if (key === 'Enter') {
 			const line = this.line;
 			this.line = '';
-			this.write('\n');
+			if (this.mode !== 'helpTopic') this.write('\n');
 			if (this.mode === 'prompt') {
 				this.mode = 'busy';
 				if (line.trim()) this.execute(line);
@@ -607,17 +631,16 @@ class QnxShell extends Program {
 		if (key === 'Backspace' || key === 'Rubout') {
 			if (this.line.length > 0) {
 				this.line = this.line.slice(0, -1);
-				this.backspace();
+				if (this.mode !== 'helpTopic') this.backspace();
 				this.render();
 			}
 			return;
 		}
 		if (key === 'Tab') key = ' ';
 		if (key.length === 1 && !event.metaKey && !event.altKey) {
-			if (this.line.length >= 200) return;
+			if (this.line.length >= (this.mode === 'helpTopic' ? 59 : 200)) return;   // help takes 59 (as recorded)
 			this.line += key;
-			if (this.mode === 'helpTopic') this.write(key, { inverse: true });
-			else this.write(key);
+			if (this.mode !== 'helpTopic') this.write(key);
 			this.render();
 		}
 	}
@@ -628,8 +651,7 @@ class QnxShell extends Program {
 			this.col = this.cols;
 		}
 		this.col--;
-		const inverse = this.mode === 'helpTopic';
-		this.grid[this.row][this.col] = { ch: ' ', inverse, underline: false };
+		this.grid[this.row][this.col] = { ch: ' ', inverse: false, underline: false };
 	}
 
 	// ----- Command lines --------------------------------------------------
@@ -3553,13 +3575,23 @@ class QnxShell extends Program {
 	openHelp(topic) {
 		const data = this.helpFile(topic);
 		if (data === null) {
+			// A long name is cut to 17 letters and three dots (as recorded).
+			const name = topic && topic.length > 17 ? topic.slice(0, 17) + '...' : topic;
+			const message = `  ------    No help available on '${name}'. Try again.    ------`;
+			// An unknown topic shows the first page of the general help, with
+			// the message under it (as recorded).
+			if (topic && this.helpFile(null) !== null) {
+				this.openHelp(null);
+				this.helpMessage = message;
+				this.drawHelp();
+				return;
+			}
 			if (!this.helpPages) {
-				// No help at all yet: help says so and ends.
-				this.write(topic ? `  ------    No help available on '${topic}'. Try again.    ------\n` : 'No help available.\n');
+				this.write(topic ? message + '\n' : 'No help available.\n');
 				this.mode = 'busy';
 				return;
 			}
-			this.helpMessage = `  ------    No help available on '${topic}'. Try again.    ------`;
+			this.helpMessage = message;
 			this.drawHelp();
 			return;
 		}
@@ -3577,28 +3609,183 @@ class QnxShell extends Program {
 	}
 
 	drawHelp() {
-		this.clearGrid();
-		const inverseLine = (row, text) => {
-			this.row = row;
-			this.col = 0;
-			this.write(text.padEnd(QNX_COLS).slice(0, QNX_COLS), { inverse: true });
-		};
-		const count = ` ${this.helpPage + 1} of ${this.helpPages.length} `;
-		inverseLine(0, ('  HELP: ' + this.helpTitle).padEnd(QNX_COLS - count.length) + count);
-		this.helpPages[this.helpPage].forEach((parts, i) => {
-			this.row = 2 + i;
-			this.col = 2;
-			for (const part of parts) this.write(part.text.slice(0, QNX_COLS - this.col), { underline: part.underline });
-		});
-		let bar = '  Press:  ';
-		if (this.helpPage > 0) bar += ' b  for backward   ';
-		if (this.helpPage < this.helpPages.length - 1) bar += ' f  for forward   ';
-		bar += ' t  for topic   ';
-		bar += ' q  for quit       ';
-		inverseLine(22, this.helpMessage || bar);
-		this.row = 23;
-		this.col = 0;
 		this.render();
+	}
+
+	// The help screen has its own layout (measured on 4.10.05): 9-row lines,
+	// line r from ICON row 6 + 9r, the letters' tops on their lines' first
+	// rows. Line 1 is the title bar, lines 3 to 22 the page, line 24 the
+	// "Press:" bar and line 25 the topic prompt or a message. The bars'
+	// text and the option names are bold. It is always 80 columns; after
+	// lo_res each pair of pixels shows as one colour.
+	renderHelp() {
+		const ctx = this.ctx;
+		const fg = this.foreground;
+		const bg = this.background;
+		ctx.fillStyle = bg;
+		ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+		const top = (line) => 6 + 9 * line;
+		// Typed text is the tty's own: the shell's letters, a pixel left
+		// (as recorded).
+		const text = (str, col, row, { color = fg, bold = false, underline = false, typed = false } = {}) => {
+			[...str].forEach((ch, i) => {
+				const x = (col + i) * 8;
+				if (typed) {
+					// The tty's underscore sits two rows higher (as recorded).
+					if (ch !== ' ') this.font.drawText80(ch, x - 1, (ch === '_' ? row - 2 : row) * 2 - 2, color);
+					return;
+				}
+				// Plain letters stand at their cells' left, bold ones a pixel
+				// left of that and again at it (as recorded).
+				const at = bold ? [x - 1, x] : [x];
+				if (underline && ch === '_') return;   // nothing at all on that row (as recorded)
+				const own = QNX_HELP_GLYPHS[ch];
+				if (own) {
+					ctx.fillStyle = color;
+					for (const ax of at) own.forEach((bits, r) => [...bits].forEach((b, c) => {
+						if (b === '#') ctx.fillRect(ax + c, (row + r) * 2, 1, 2);
+					}));
+				} else if (ch !== ' ') {
+					for (const ax of at) this.font.drawText80(ch, ax, row * 2 - 2, color);
+				}
+				if (underline) {
+					ctx.fillStyle = color;
+					ctx.fillRect(x, (row + 8) * 2, 8, 2);
+				}
+			});
+		};
+		const bar = (line, str) => {
+			ctx.fillStyle = fg;
+			ctx.fillRect(0, top(line) * 2, 640, 18);
+			text(str.padEnd(QNX_COLS).slice(0, QNX_COLS), 0, top(line), { color: bg, bold: true });
+		};
+		const count = ` ${this.helpPage + 1} of ${this.helpPages.length}`;
+		bar(1, ('  HELP: ' + this.helpTitle).padEnd(QNX_COLS - count.length) + count);
+		this.helpPages[this.helpPage].forEach((parts, i) => {
+			let col = 2;
+			for (const part of parts) {
+				const str = part.text.slice(0, QNX_COLS - col);
+				text(str, col, top(3 + i), { bold: !!part.underline, underline: !!part.underline });
+				col += str.length;
+			}
+		});
+		let press = '  Press:  ';
+		if (this.helpPage > 0) press += ' b  for backward   ';
+		if (this.helpPage < this.helpPages.length - 1) press += ' f  for forward   ';
+		press += ' t  for topic   ';
+		press += ' q  for quit       ';
+		bar(24, press);
+		// The prompt or message: bold, not inverse, its background over the
+		// bar's last row (as recorded).
+		// The prompt is bold and what is typed after it plain; in 40 columns
+		// the typing is the tty's own, in its 40-column letters (as recorded).
+		// The tty clears the 10 rows of each cell it writes or erases, and
+		// its cursor turns over the 10 rows of its cell, whatever is there:
+		// over a fresh cell it hides the bar's last row (as recorded).
+		const prompt = '  Enter topic name: ';
+		const lo = QnxShell.columns === 40;
+		const cell = lo ? 16 : 8;
+		const typing = this.mode === 'helpTopic';
+		if (typing) this.helpMax = Math.max(this.helpMax || 0, this.line.length);
+		if (typing) {
+			ctx.fillStyle = bg;
+			ctx.fillRect(0, 230 * 2, (prompt.length + (lo ? 0 : this.helpMax)) * cell, 20);
+			text(prompt, 0, 231, { bold: true });
+			if (!lo) {
+				text(this.line, prompt.length, 231, { typed: true });
+				this.turnOver((prompt.length + this.line.length) * 8, 230 * 2, 8, 20, fg, bg);
+			}
+		} else if (this.helpMessage) {
+			text(this.helpMessage.slice(0, QNX_COLS), 0, 231, { bold: true });
+		}
+		if (lo) this.pairColours();
+		if (lo && typing) {
+			// Past the right edge the screen scrolls up a line of 10 rows and
+			// the typing goes on at the left; it stays up when the letters
+			// are erased again (as recorded).
+			const start = prompt.length;
+			const end = start + this.line.length;
+			const scrolls = Math.floor((start + this.helpMax) / 40);
+			if (scrolls && ctx.getImageData) {
+				const dy = Math.min(scrolls * 20, this.canvas.height);
+				const image = ctx.getImageData(0, dy, this.canvas.width, this.canvas.height - dy);
+				ctx.fillStyle = '#000000';
+				ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+				ctx.putImageData(image, 0, 0);
+			}
+			const place = (p) => [(p % 40) * 16, 230 - (scrolls - Math.floor(p / 40)) * 10];
+			ctx.fillStyle = '#000000';
+			for (let p = start; p < start + this.helpMax; p++) {
+				const [x, y] = place(p);
+				ctx.fillRect(x, y * 2, 16, 20);
+			}
+			[...this.line].forEach((ch, i) => {
+				const [x, y] = place(start + i);
+				// The tty's underscore sits two rows higher (as recorded).
+				if (y >= 0) this.font.drawText40(ch, x - 2, (ch === '_' ? y - 2 : y) * 2, '#FFFFFF');
+			});
+			const [x, y] = place(end);
+			this.turnOver(x, y * 2, 16, 20, '#FFFFFF', '#000000');
+		}
+	}
+
+	// Turn a cell over: off pixels on, the rest off.
+	turnOver(x, y, w, h, on, off) {
+		const ctx = this.ctx;
+		if (!ctx.getImageData) {
+			ctx.fillStyle = on;
+			ctx.fillRect(x, y, w, h);
+			return;
+		}
+		// The colours are found by painting the corner pixel, put back after.
+		const corner = ctx.getImageData(0, 0, 1, 1);
+		ctx.fillStyle = off;
+		ctx.fillRect(0, 0, 1, 1);
+		const o = ctx.getImageData(0, 0, 1, 1).data;
+		ctx.fillStyle = on;
+		ctx.fillRect(0, 0, 1, 1);
+		const n = ctx.getImageData(0, 0, 1, 1).data;
+		ctx.putImageData(corner, 0, 0);
+		const image = ctx.getImageData(x, y, w, h);
+		const d = image.data;
+		for (let i = 0; i < d.length; i += 4) {
+			const c = d[i] === o[0] && d[i + 1] === o[1] && d[i + 2] === o[2] ? n : o;
+			d[i] = c[0];
+			d[i + 1] = c[1];
+			d[i + 2] = c[2];
+			d[i + 3] = 255;
+		}
+		ctx.putImageData(image, x, y);
+	}
+
+	// In 40 columns the screen shows pairs of pixels as one colour: both on
+	// white, the left one red, the right one green, neither black (as
+	// recorded with help after lo_res).
+	pairColours() {
+		const ctx = this.ctx;
+		if (!ctx.getImageData) return;
+		const w = this.canvas.width;
+		const h = this.canvas.height;
+		const image = ctx.getImageData(0, 0, w, h);
+		const d = image.data;
+		ctx.fillStyle = this.background;
+		ctx.fillRect(0, 0, 1, 1);
+		const b = ctx.getImageData(0, 0, 1, 1).data;
+		const on = (i) => d[i] !== b[0] || d[i + 1] !== b[1] || d[i + 2] !== b[2];
+		const colours = [[0, 0, 0], [0, 255, 0], [255, 0, 0], [255, 255, 255]];
+		for (let y = 0; y < h; y++) {
+			for (let x = 0; x + 1 < w; x += 2) {
+				const i = (y * w + x) * 4;
+				const c = colours[(on(i) ? 2 : 0) + (on(i + 4) ? 1 : 0)];
+				for (const j of [i, i + 4]) {
+					d[j] = c[0];
+					d[j + 1] = c[1];
+					d[j + 2] = c[2];
+					d[j + 3] = 255;
+				}
+			}
+		}
+		ctx.putImageData(image, 0, 0);
 	}
 
 	helpKey(key) {
@@ -3612,9 +3799,8 @@ class QnxShell extends Program {
 		} else if (k === 't') {
 			this.mode = 'helpTopic';
 			this.line = '';
-			this.row = 23;
-			this.col = 0;
-			this.write('  Enter topic name: ', { inverse: true });
+			this.helpMax = 0;
+			this.helpMessage = null;
 			this.render();
 			return;
 		} else {
@@ -3626,7 +3812,9 @@ class QnxShell extends Program {
 
 	helpTopicEntered(topic) {
 		this.mode = 'help';
+		// With nothing typed, the general help's first page (as recorded).
 		if (topic.trim()) this.openHelp(topic.trim());
+		else if (this.helpFile(null) !== null) this.openHelp(null);
 		else this.drawHelp();
 	}
 

@@ -57,6 +57,9 @@ class IconEditorProgram extends Program {
 		this.alive = true;
 		this.cells = Array.from({ length: 20 }, () => new Array(40).fill(0));   // [row][col], top row first
 		this.active = { x: 20, y: 10 };    // y counts up from the bottom row
+		this.leftover = [];                // line pixels left on the screen
+		this.outsideShown = true;          // the lines' parts outside the grid
+		this.overMessage = null;           // line pixels drawn over the message
 		this.mode = null;                  // 'fill', 'erase', 'active' or null (nothing draws)
 		this.drawing = false;
 		this.menu = null;
@@ -81,6 +84,7 @@ class IconEditorProgram extends Program {
 
 	set message(text) {
 		this.messageText = text;
+		this.overMessage = null;    // a new message covers the lines again
 		this.cursorShown = true;
 		this.cursorX = null;
 	}
@@ -172,13 +176,6 @@ class IconEditorProgram extends Program {
 		this.cells.forEach((row, r) => row.forEach((on, c) => {
 			if (on) this.rect(160 + c * 8, 50 + r * 8, 8, 8);
 		}));
-		// The active point: two lines across the space, turned over.
-		const ax = 164 + this.active.x * 8;
-		const ay = 205 - this.active.y * 8;
-		this.xor(() => {
-			if (ax >= 0 && ax < 640) this.rect(ax, 50, 1, 160);
-			if (ay >= 0 && ay < 240) this.rect(160, ay, 320, 1);
-		});
 		// ERASE and FILL, their letters one under another.
 		this.frame(100, 70, 40, 120);
 		[...'ERASE'].forEach((ch, i) => this.text(ch, 120, 100 + i * 10));
@@ -189,7 +186,17 @@ class IconEditorProgram extends Program {
 			this.text({ gen: 'GEN', file: 'FILE', alter: 'ALTER' }[name], 568, menu.box + 10);
 			this.text('CMDS', 568, menu.box + 20);
 		}
-		// The message line, with the console's cursor.
+		// The active point: two lines across the space, turned over, over the
+		// boxes too. Their parts outside the grid go and come back with each
+		// "clear screen", which draws them again (as recorded).
+		const inGrid = ([x, y]) => x >= 160 && x < 480 && y >= 50 && y < 210;
+		this.xor(() => {
+			for (const p of this.activeLines()) if (this.outsideShown || inGrid(p)) this.rect(p[0], p[1], 1, 1);
+			for (const [x, y] of this.leftover) this.rect(x, y, 1, 1);
+		});
+		// The message line, with the console's cursor; it covers whatever was
+		// drawn there, until a "clear screen" draws the lines over it.
+		this.rect(0, 220, 640, 20, IED_BG);
 		let line = this.message;
 		if (this.prompt) line = this.prompt.text + this.prompt.typed;
 		this.text(line, 0, 220);
@@ -197,6 +204,7 @@ class IconEditorProgram extends Program {
 			const x = !this.prompt && this.cursorX !== null ? this.cursorX : line.length * 8;
 			this.rect(x, 220, 8, 10);
 		}
+		if (this.overMessage) this.xor(() => { for (const [x, y] of this.overMessage) this.rect(x, y, 1, 1); });
 		if (this.menu) this.renderMenu();
 		else if (!this.prompt) this.renderPointer();   // none while a name is typed (as recorded)
 	}
@@ -351,6 +359,8 @@ class IconEditorProgram extends Program {
 		case 'clear screen':
 			// The active point and the message stay (seen on 4.10.05).
 			this.cells.forEach((row) => row.fill(0));
+			this.outsideShown = !this.outsideShown;
+			this.overMessage = this.overMessage ? null : this.activeLines().filter(([, y]) => y >= 220);
 			break;
 		case 'set active point':
 			this.mode = 'active';
@@ -387,15 +397,38 @@ class IconEditorProgram extends Program {
 		}
 	}
 
+	// The pixels of the active point's lines. The real one works their
+	// places out in 16 bits and puts them in screen memory (80 bytes a row)
+	// in 16 bits as well, so an active point far off the grid (read from a
+	// file that is not an icon) shows its lines elsewhere on the screen, or
+	// not at all (measured on 4.10.05).
+	activeLines() {
+		const X = 164 + this.active.x * 8 & 0xFFFF;
+		const Y = 205 - this.active.y * 8 & 0xFFFF;
+		const out = [];
+		const put = (px, py) => {
+			const at = py * 80 + (px >> 3) & 0xFFFF;
+			if (at < 240 * 80) out.push([(at % 80) * 8 + (px & 7), Math.floor(at / 80)]);
+		};
+		for (let py = 50; py < 210; py++) put(X, py);
+		for (let px = 160; px < 480; px++) put(px, Y);
+		return out;
+	}
+
 	// Any file is read as an icon, as the real one does (seen on 4.10.05):
-	// a short one is taken as zeros past its end.
+	// a short one is taken as zeros past its end, and a directory gives its
+	// own bytes on the disk. The old lines' parts outside the grid stay on
+	// the screen (as recorded).
 	readIcon(name) {
 		const node = name && this.fs && this.fs.lookup(name, this.options.cwd || this.fs.root);
 		if (!node) {
 			this.message = 'cannot open ' + name;
 			return;
 		}
-		const data = node.isDir ? '' : (node.data || '');
+		const inGrid = ([x, y]) => x >= 160 && x < 480 && y >= 50 && y < 210;
+		if (this.outsideShown) this.leftover = this.leftover.concat(this.activeLines().filter((p) => !inGrid(p)));
+		this.outsideShown = true;
+		const data = node.isDir ? (node.raw || '') : (node.data || '');
 		const byte = (i) => i < data.length ? data.charCodeAt(i) & 0xFF : 0;
 		this.cells = Array.from({ length: 20 }, (_, r) => Array.from({ length: 40 }, (_, c) =>
 			byte(48 + (19 - r) * 5 + (c >> 3)) >> (c & 7) & 1));

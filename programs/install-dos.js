@@ -219,6 +219,8 @@ class InstallDosProgram extends Program {
 		const n = this.node('/dos/work.ph');
 		if (n) {
 			n.size = (k + 1) * 1024;
+			n.blocks = n.size / 512 + 1;   // as the disk's own 100K one has (203)
+			n.date = QnxFileSystem.now(typeof QnxShell !== 'undefined' ? QnxShell.clockOffset || 0 : 0);   // (as recorded)
 			if (this.fs.changed) this.fs.changed(n);
 			if (this.fs.keep) this.fs.keep();
 		}
@@ -450,7 +452,8 @@ class InstallDosProgram extends Program {
 			for (const a of this.areas()) {
 				if (a.button) {
 					const on = !!hover && hover.label === a.label;
-					this.renderButton(a.label, a.x, a.y, a.w, a.h, on, a.left, on && !this.still);
+					// The bottom buttons' labels are never bold (as recorded).
+					this.renderButton(a.label, a.x, a.y, a.w, a.h, on, a.left, false);
 				}
 				if (a.icon) this.bitmap(this.icons[a.icon], a.x, a.y);
 			}
@@ -601,7 +604,14 @@ class InstallDosProgram extends Program {
 		const w = options.w || 164;
 		// The pointer lands 10 rows below the press (as recorded).
 		const dy = options.dy !== undefined ? options.dy : 11;
+		const back = { ...this.pointer };
 		this.entry(title, this.pointer.x - Math.floor(w / 2) + (options.dx || 0), this.pointer.y - dy, then, options);
+		this.modal.back = back;
+		if (options.typed) {
+			this.modal.typed = options.typed;
+			this.modal.old = true;
+			this.movePointer(this.pointer.x + 8 * options.typed.length, this.pointer.y);
+		}
 	}
 
 	renderModal() {
@@ -755,6 +765,15 @@ class InstallDosProgram extends Program {
 			if (key === 'Escape') return this.closeBox(m.buttons[0]);
 			return;
 		}
+		// Enter over a field opens its box (as recorded).
+		if (!m && key === 'Enter') {
+			const a = this.pageScreen ? null : this.areaAt(this.pointer.x, this.pointer.y);
+			if (a && a.field) a.press();
+			// Not on the Other form, where Enter does nothing (as recorded).
+			const f = this.pageScreen && this.screen !== 'other' ? (this.pageParts().fields || []).find((g) => this.inside(g, this.pointer.x, this.pointer.y)) : null;
+			if (f) f.press();
+			return;
+		}
 		// A digit over a node or drive opens its box with that digit (seen on 4.10.05).
 		if (!m && /^\d$/.test(key)) {
 			const a = this.areaAt(this.pointer.x, this.pointer.y);
@@ -807,15 +826,26 @@ class InstallDosProgram extends Program {
 		const m = this.modal;
 		if (key === 'Enter') {
 			this.modal = null;
+			// The pointer goes back to where the box was opened (as recorded);
+			// a message box that follows places it again.
+			if (m.back) this.movePointer(m.back.x, m.back.y);
 			m.then(m.typed);
 		} else if (key === 'Escape') {
 			// Esc empties the box but leaves it open (seen on 4.10.05).
 			this.movePointer(this.pointer.x - 8 * m.typed.length, this.pointer.y);
 			m.typed = '';
+			m.old = false;
 		} else if (key === 'Backspace' || key === 'Rubout') {
+			m.old = false;
 			if (m.typed) this.movePointer(this.pointer.x - 8, this.pointer.y);
 			m.typed = m.typed.slice(0, -1);
 		} else if (key.length === 1 && m.typed.length < Math.floor((m.w - 4) / 8)) {
+			// The first letter typed replaces text the box opened with (as recorded).
+			if (m.old) {
+				this.movePointer(this.pointer.x - 8 * m.typed.length, this.pointer.y);
+				m.typed = '';
+				m.old = false;
+			}
 			// The pointer moves along with the text (as recorded).
 			m.typed += key;
 			this.movePointer(this.pointer.x + 8, this.pointer.y);
@@ -958,12 +988,13 @@ class InstallDosProgram extends Program {
 			parts.labels = [{ text: 'Nodes:', x: 168, y: 90 }];
 			parts.fields = [{ x: 223, y: 87, w: 242, h: 14, value: c.cdNodes, bold: true,
 				press: () => this.entryAt('Node Numbers ?', (t) => {
+					if (t.trim() === '') return;   // just closes (as recorded)
 					const nodes = t.trim().split(/\s+/).filter(Boolean);
-					if (!nodes.length || !nodes.every((n) => /^\d+$/.test(n) && Number(n) >= 1 && Number(n) <= 255)) {
+					if (/^\s/.test(t) || !nodes.every((n) => /^\d+$/.test(n) && Number(n) >= 1 && Number(n) <= 255)) {
 						return this.tell('Enter a series of node numbers (1 to 255) seperated by spaces.');
 					}
 					c.cdNodes = nodes.join(' ');
-				}, { w: 228 }) }];
+				}, { w: 228, typed: c.cdNodes }) }];   // it opens with the nodes already in it (as recorded)
 			btn('CANCEL', 376, 123, () => this.backToMain());
 			btn('OK', 448, 123, () => (c.cdNodes ? this.nextAfterCd() : this.tell('Enter node numbers first')));
 			break;
@@ -974,6 +1005,7 @@ class InstallDosProgram extends Program {
 			parts.labels = [{ text: 'Workstations:', x: 168, y: 90 }];
 			parts.fields = [{ x: 279, y: 87, w: 186, h: 14, value: c.licence, bold: true,
 				press: () => this.entryAt('Licensed for how many workstations?', (t) => {
+					if (t.trim() === '') return;   // just closes (as recorded)
 					if (!/^\d+$/.test(t.trim()) || Number(t) < 1) return this.tell('Invalid number');
 					c.licence = String(Number(t));
 				}, { w: 324, titleX: 18 }) }];
@@ -1011,8 +1043,8 @@ class InstallDosProgram extends Program {
 			this.bitmap(o.on ? IDP_OVAL_ON : IDP_OVAL, o.x, o.y);
 			this.text(o.label, o.x + (p.labelDx !== undefined ? p.labelDx : 28), o.y);
 		}
-		for (const b of p.buttons) this.renderButton(b.label, b.x, b.y, b.w, b.h, !this.modal && this.inside(b, this.pointer.x, this.pointer.y), null,
-			!this.modal && this.inside(b, this.pointer.x, this.pointer.y) && !this.still);
+		// A page's buttons are never bold (as recorded).
+		for (const b of p.buttons) this.renderButton(b.label, b.x, b.y, b.w, b.h, !this.modal && this.inside(b, this.pointer.x, this.pointer.y), null, false);
 	}
 
 	// Presses on a page's box: ovals (not their labels), fields and buttons.

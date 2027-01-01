@@ -1,7 +1,11 @@
 # Build qnx/icon-disk.json for the QNX command line (QNX.md) from the output
-# of dumpfs: make-icon-disk-json.py OUT OUT.list icon-disk.json
+# of dumpfs: make-icon-disk-json.py OUT OUT.list icon-disk.json [IMAGE]
+# With the disk image, each directory's first block (its bytes after the
+# block's 16-byte header) is kept too, as ied reads it.
 import json,base64,sys
 root, lst, target = sys.argv[1], sys.argv[2], sys.argv[3]
+image = open(sys.argv[4],'rb') if len(sys.argv) > 4 else None
+PART = 58    # the QNX partition's first block on ICON4_ST251_network_full.bin
 nodes=[];text={};head={}
 def is_text(d):
     if not d: return True
@@ -14,6 +18,13 @@ for line in open(lst,encoding='latin-1'):
         d=open(root+p,'rb').read()
         if is_text(d) and len(d)<=65536: text[p]=d.decode('latin-1')
         else: head[p]=base64.b64encode(d[:1024]).decode()
+    elif image:
+        image.seek((int(first)+PART)*512+16)
+        head[p]=base64.b64encode(image.read(496)).decode()
+if image:
+    # The root has no line of its own in the list; its first block is 19.
+    image.seek((19+PART)*512+16)
+    head['/']=base64.b64encode(image.read(496)).decode()
 out={'format':1,'source':'ICON4_ST251_network_full.bin (archive.org icon-icon2-hard-disks), QNX partition, release 4.10.05',
      'free':53990,'total':65536,   # from dumpfs: "total 65536 free 53990"
      'nodes':nodes,'text':text,'head':head}

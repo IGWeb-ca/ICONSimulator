@@ -35,7 +35,12 @@ leading blanks), `dump`, `mkdir`, `zap` (removes a directory too, even a full
 one), `drel`, `frel`, `query`, `chattr` (usage), `who` (prints nothing with
 no argument), `who am I`, `task`, `path ?`, redirection with `>` and `>>`,
 `Cmd not found`, the `help` pager (title bar, 20 lines a page, `f` `b` `t`
-`q`, "Enter topic name:", underlined option names), `logoff` and its message,
+`q`, "Enter topic name:", underlined option names; its own layout of 9-row
+lines, bold bars and option names, 80 columns even after `lo_res`, where each
+pair of pixels shows as white, red, green or black; an unknown topic showing
+the first page of the general help with the message under it; the topic
+prompt takes 59 letters, ignores Control-C and, after `lo_res`, scrolls the
+screen up a line past the right edge), `logoff` and its message,
 the `$` and `%` prompts, white text on dark blue with a block cursor.
 
 **Inferred** (from help pages or the binaries' messages, not seen running):
@@ -179,10 +184,12 @@ programs, help pages and data files.
   with the active point, then 20 rows of 5 bytes, the bottom row first).
   It takes no arguments and ignores any, as recorded. Control c at a file
   name leaves at once; the real program leaves the picture on the screen,
-  here the screen is cleared. Reading a file that is not an icon (a
-  directory, or a text file) shows its bytes as a picture on the real
-  system; here a directory gives a blank icon, and after a text file the
-  active point's lines are not drawn where the real program draws them.
+  here the screen is cleared. Any file can be read as an icon, as on the
+  real system: a directory gives its own bytes on the disk (kept in the
+  disk image's data for the disk's directories; one made here reads as
+  blank), and an active point far off the grid has its lines drawn where
+  the real program's 16-bit screen addresses put them, with the old lines'
+  parts outside the grid left on the screen after the next read.
 - **`install_dos_pgm`** (`programs/install-dos.js`) matches the recorded
   screens apart from a few pixels of the pointer's black edge: the
   work-disk questions, the main screen with its application and fileserver
